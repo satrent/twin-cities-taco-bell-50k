@@ -25,50 +25,99 @@
 
     <!-- Open or waitlist -->
     <form id="register" novalidate hidden>
+      <p class="banner"><strong>Before you sign up,</strong> please read <a href="/#rules">the run rules</a> and <a href="/#faq">FAQs</a>.</p>
+
       <fieldset>
         <legend>About you</legend>
         <div class="grid">
           <label>First name <input name="first_name" autocomplete="given-name" required></label>
           <label>Last name <input name="last_name" autocomplete="family-name" required></label>
           <label>Email <input name="email" type="email" autocomplete="email" required></label>
-          <label>Phone <input name="phone" type="tel" autocomplete="tel" required></label>
-          <label class="wide">Hometown <span class="opt">(optional)</span> <input name="hometown" placeholder="City, State" autocomplete="off"></label>
+          <label>Re-type email <input name="email_confirm" type="email" autocomplete="email" required></label>
+          <label>Cell phone <input name="phone" type="tel" autocomplete="tel" required></label>
+          <label>Gender <select name="category" required></select>
+            <small class="hint">There's a very small prize for the top male, female, and non-binary finishers. "Prefer not to say" isn't eligible for it.</small></label>
+          <label class="wide">Street address <input name="street" autocomplete="street-address" required></label>
+          <label>City <input name="city" autocomplete="address-level2" required></label>
+          <div class="grid grid-tight">
+            <label>State <input name="state" autocomplete="address-level1" required></label>
+            <label>Zip code <input name="zip" inputmode="numeric" autocomplete="postal-code" required></label>
+          </div>
         </div>
       </fieldset>
 
       <fieldset>
         <legend>Your race</legend>
         <div class="grid">
-          <label>Prize category <select name="category" required></select></label>
           <label>T-shirt size (unisex) <select name="shirt_size" required></select></label>
-          <label>Dietary needs <select name="diet" required></select></label>
-          <label class="wide">Anything we should know? <span class="opt">(optional)</span>
-            <textarea name="runner_notes" rows="3" placeholder="Dietary details, handcycle or wheelchair, questions..."></textarea>
-          </label>
+          <label>T-shirt color <select name="shirt_color" required></select>
+            <small class="hint">You'll get your shirt at packet pickup.</small></label>
+          <label>Name on your bib <input name="bib_name" maxlength="30" autocomplete="off" required>
+            <small class="hint">Your first name, "The Bean Machine," "Body by Taco Bell"...</small></label>
+          <label>Requested bib number <span class="opt">(optional)</span> <input name="bib_request" inputmode="numeric" maxlength="4" autocomplete="off">
+            <small class="hint">Up to 4 digits. Not guaranteed.</small></label>
+          <label class="wide">How long do you think it will take you? <select name="finish_estimate" required></select>
+            <small class="hint">Hours and minutes. Count your Taco Bell stops.</small></label>
         </div>
       </fieldset>
 
       <fieldset>
         <legend>Emergency contact</legend>
         <div class="grid">
-          <label>Name <input name="emergency_name" autocomplete="off" required></label>
-          <label>Phone <input name="emergency_phone" type="tel" autocomplete="off" required></label>
+          <label>Full name <input name="emergency_name" autocomplete="off" required></label>
+          <label>Cell phone <input name="emergency_phone" type="tel" autocomplete="off" required></label>
         </div>
       </fieldset>
 
       <fieldset>
-        <legend>Waiver</legend>
+        <legend>Tell us about you</legend>
+        <div class="grid">
+          <label class="wide">How did you hear about this event? <input name="heard_about" autocomplete="off" required></label>
+          <label class="wide">Why are you signing up?
+            <textarea name="why_running" rows="3" required placeholder="&quot;My friend and I are running 50k to celebrate our 50th birthdays.&quot; &quot;I'm a Taco Bell fanatic, and this is on my bucket list.&quot;"></textarea></label>
+          <label class="wide">Any additional questions or comments about the run? <span class="opt">(optional)</span>
+            <textarea name="runner_notes" rows="3" placeholder="Handcycle or wheelchair, questions, anything else..."></textarea></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>The fine print</legend>
+        <p class="group-label">I understand that:</p>
+        <label class="check"><input type="checkbox" name="ack_self_guided"> This is a self-guided, open-course fun run.</label>
+        <label class="check"><input type="checkbox" name="ack_open_roads"> Roads are not closed, and I will run on public streets with vehicle traffic.</label>
+        <label class="check"><input type="checkbox" name="ack_no_support"> There is no guaranteed on-course support, such as water, bathrooms, or medical aid.</label>
+        <label class="check"><input type="checkbox" name="ack_responsible"> I am responsible for my own safety, hydration, navigation, and decision-making.</label>
+        <label class="check"><input type="checkbox" name="ack_no_refunds"> There are no refunds for any reason after <span data-bind="refundCutoff">the refund cutoff</span>.</label>
+
+        <p class="group-label">Packet pickup:</p>
+        <label class="check"><input type="checkbox" name="pickup_dates"> I understand that packet pickup is <span data-bind="packetPickup">to be announced</span>.</label>
+        <label class="check"><input type="checkbox" name="pickup_no_same_day"> I understand that there is no same-day packet pickup for runners who live in the Twin Cities metro.</label>
+        <label class="check"><input type="checkbox" name="pickup_no_special"> I understand that there are no special accommodations for packet pickup for runners who live in the Twin Cities metro.</label>
+
+        <p class="group-label">I agree that:</p>
+        <label class="check"><input type="checkbox" name="fit_to_run"> I am physically capable of participating in this event and will stop if I feel unsafe or unwell.</label>
+        <label class="check"><input type="checkbox" name="is_adult"> I will be 18 or older on race day.</label>
+        <label class="check"><input type="checkbox" name="photo_release"> I grant permission to the organizers of the Twin Cities Taco Bell 50k to use photos or video of me taken during the event for promotional purposes, including social media, websites, news, and marketing, without compensation. I waive any right to inspect or approve the final product.</label>
+
+        <p class="group-label">Waiver</p>
         <div class="waiver" tabindex="0" aria-label="Waiver text">
           <h3>Acknowledgment and Assumption of Risk</h3>
           <p>Participants in the Taco Bell 50k acknowledge that their participation involves inherent risks, including, but not limited to, physical injury, illness, death, property damage, and other dangers that may occur. Participants understand these risks, whether they are known or unknown, anticipated or unanticipated, and voluntarily choose to participate in the event.</p>
-          <h3>Liability</h3>
+          <h3>Waiver and Release of Liability</h3>
           <p>In consideration of being allowed to participate in the Taco Bell 50k, participants hereby release, discharge, and hold harmless the Taco Bell 50k organizers, its officers, directors, employees, volunteers, agents, and any other associated parties (collectively, the "Released Parties") from any and all liabilities, claims, demands, or causes of action that may arise for injuries, damages, or losses related to their participation in the event, including, but not limited to, those caused by the negligence or fault of the Released Parties.</p>
           <h3>Refunds</h3>
           <p>Runners who drop out after the refund cutoff (<span data-bind="refundCutoff">To be announced</span>) will not receive refunds. If the run is cancelled due to weather and the supplies have already been purchased, refunds will not be issued.</p>
         </div>
-        <label class="check"><input type="checkbox" name="is_adult"> I am 18 or older.</label>
-        <label class="check"><input type="checkbox" name="waiver_accepted"> I have read and agree to the waiver above.</label>
-        <label>Type your full name to sign <input name="waiver_signature" autocomplete="off" required></label>
+        <label class="check"><input type="checkbox" name="waiver_accepted"> I have read, understand, and agree to the waiver above.</label>
+        <label>Type your full legal name to sign <input name="waiver_signature" autocomplete="off" required>
+          <small class="hint">This is your electronic signature.</small></label>
+      </fieldset>
+
+      <fieldset id="payment">
+        <legend>Pay your $<span data-bind="fee">85</span></legend>
+        <p>Your fee covers your t-shirt, bib, medal, photography, and more. Please send it before you submit this form.</p>
+        <p class="payment-how" data-bind="paymentInstructions"></p>
+        <label class="check"><input type="checkbox" name="payment_sent"> I've sent my $<span data-bind="fee">85</span> registration fee.</label>
       </fieldset>
 
       <label class="hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>

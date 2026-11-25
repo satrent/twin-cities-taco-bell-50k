@@ -29,10 +29,13 @@ window.eventInfo
     }
     spotsText.textContent = info.status === 'waitlist' ? 'Waitlist only' : `${info.spotsLeft} spots left`;
     document.getElementById('waitlist-banner').hidden = info.status !== 'waitlist';
+    // Waitlisted runners don't pay unless a spot opens.
+    document.getElementById('payment').hidden = info.status === 'waitlist';
     if (info.status === 'waitlist') submit.textContent = 'Join the waitlist';
     fillSelect('category', info.options.categories);
     fillSelect('shirt_size', info.options.shirtSizes);
-    fillSelect('diet', info.options.diets);
+    fillSelect('shirt_color', info.options.shirtColors);
+    fillSelect('finish_estimate', info.options.finishTimes);
     form.hidden = false;
   })
   .catch(() => {
@@ -63,8 +66,7 @@ form.addEventListener('submit', async (event) => {
   clearErrors();
 
   const body = Object.fromEntries(new FormData(form));
-  body.is_adult = form.elements.is_adult.checked;
-  body.waiver_accepted = form.elements.waiver_accepted.checked;
+  form.querySelectorAll('input[type=checkbox]').forEach((box) => { body[box.name] = box.checked; });
 
   const label = submit.textContent;
   submit.disabled = true;
@@ -92,7 +94,7 @@ form.addEventListener('submit', async (event) => {
     document.getElementById('done-code').textContent = data.code;
     document.getElementById('done-next').textContent = onWaitlist
       ? "We'll reach out if a spot opens. You don't need to pay anything yet."
-      : `Registration fee: $${data.fee}. ${data.paymentInstructions}`;
+      : `Thanks for sending your $${data.fee} fee. We'll confirm once it comes through. Keep this code in case you need to reach us.`;
     form.hidden = true;
     document.getElementById('waitlist-banner').hidden = true;
     const done = document.getElementById('done');

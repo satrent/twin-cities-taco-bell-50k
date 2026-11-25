@@ -29,7 +29,7 @@ db.exec(`
     hometown          TEXT NOT NULL DEFAULT '',
     category          TEXT NOT NULL,
     shirt_size        TEXT NOT NULL,
-    diet              TEXT NOT NULL,
+    diet              TEXT NOT NULL DEFAULT '',
     runner_notes      TEXT NOT NULL DEFAULT '',
     emergency_name    TEXT NOT NULL,
     emergency_phone   TEXT NOT NULL,
@@ -61,6 +61,26 @@ for (const col of ['first_name', 'last_name']) {
   if (!notifyColumns.includes(col)) db.exec(`ALTER TABLE notify_list ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`);
 }
 
+// Fields added when the form was matched to the organizers' 2027 Google Form. Older databases get
+// them here. hometown and diet are no longer asked; they stay so older rows keep their answers.
+const registrationColumns = db.prepare('PRAGMA table_info(registrations)').all().map((c) => c.name);
+for (const [col, type] of [
+  ['street', "TEXT NOT NULL DEFAULT ''"], ['city', "TEXT NOT NULL DEFAULT ''"],
+  ['state', "TEXT NOT NULL DEFAULT ''"], ['zip', "TEXT NOT NULL DEFAULT ''"],
+  ['shirt_color', "TEXT NOT NULL DEFAULT ''"], ['bib_name', "TEXT NOT NULL DEFAULT ''"],
+  ['bib_request', "TEXT NOT NULL DEFAULT ''"], ['finish_estimate', "TEXT NOT NULL DEFAULT ''"],
+  ['heard_about', "TEXT NOT NULL DEFAULT ''"], ['why_running', "TEXT NOT NULL DEFAULT ''"],
+  // The runner's own say-so that they sent the fee. Organizers still confirm with "paid".
+  ['payment_sent', 'INTEGER NOT NULL DEFAULT 0']
+]) {
+  if (!registrationColumns.includes(col)) db.exec(`ALTER TABLE registrations ADD COLUMN ${col} ${type}`);
+}
+// The prize question now asks for gender with the Google Form's wording. Rename older answers.
+for (const [from, to] of [["Men's", 'Male'], ["Women's", 'Female'], ['Nonbinary', 'Non-binary'],
+  ['Just here for the burritos', 'Prefer not to say']]) {
+  db.prepare('UPDATE registrations SET category = ? WHERE category = ?').run(to, from);
+}
+
 // Everything an organizer might change year to year. Editable in Admin > Settings.
 export const DEFAULT_SETTINGS = {
   year: '2027',
@@ -74,6 +94,7 @@ export const DEFAULT_SETTINGS = {
   deadline: 'To be announced',
   refund_cutoff: 'To be announced',
   packet_pickup: 'To be announced',
+  // Shown on the form, where runners confirm they've paid before submitting.
   payment_instructions: "We'll email you payment details soon. Your spot is held in the meantime."
 };
 

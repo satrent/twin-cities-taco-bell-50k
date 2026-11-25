@@ -119,9 +119,10 @@ async function loadDashboard() {
       tile('Finishers', String(s.finishers)),
       tile('Notify list', String(s.notifyCount))),
     el('div', { class: 'panels' },
-      bars('T-shirts to order', s.shirts),
-      bars('Prize categories', s.categories),
-      bars('Dietary needs', s.diets))
+      bars('T-shirt sizes', s.shirts),
+      bars('T-shirt colors', s.shirtColors),
+      bars('Gender (for prizes)', s.categories),
+      bars('Finish estimates', s.finishTimes))
   );
 }
 
@@ -197,11 +198,12 @@ function renderRunners() {
       el('td', {}, el('input', {
         class: 'bib',
         value: r.bib,
+        placeholder: r.bib_request ? `Wants ${r.bib_request}` : '',
         'aria-label': `Bib for ${r.first_name} ${r.last_name}`,
         onchange: (e) => saveRunner(r.id, { bib: e.target.value })
       })),
-      el('td', {}, r.shirt_size),
-      el('td', {}, r.diet),
+      el('td', {}, [r.shirt_size, r.shirt_color].filter(Boolean).join(' · ')),
+      el('td', {}, r.bib_name),
       el('td', { class: 'c' }, checkbox(r, 'paid', 'Paid')),
       el('td', { class: 'c' }, checkbox(r, 'packet_picked_up', 'Packet picked up')),
       el('td', { class: 'c' }, checkbox(r, 'finished', 'Finished')),
@@ -227,11 +229,18 @@ function openDetail(id) {
       ...row('Code', r.code),
       ...row('Email', el('a', { href: `mailto:${r.email}` }, r.email)),
       ...row('Phone', phoneLink(r.phone)),
-      ...row('Hometown', r.hometown),
-      ...row('Category', r.category),
-      ...row('Shirt', r.shirt_size),
-      ...row('Diet', r.diet),
-      ...row('Their notes', r.runner_notes),
+      // Runners from before the form asked for a full address only have a hometown.
+      ...row('Address', r.street ? `${r.street}, ${r.city}, ${r.state} ${r.zip}` : r.hometown),
+      ...row('Gender', r.category),
+      ...row('Shirt', [r.shirt_size, r.shirt_color].filter(Boolean).join(' · ')),
+      ...row('Bib name', r.bib_name),
+      ...row('Requested bib', r.bib_request),
+      ...row('Finish estimate', r.finish_estimate),
+      ...row('Says they paid', r.payment_sent ? 'Yes' : 'No'),
+      ...row('Heard about it', r.heard_about),
+      ...row('Why they signed up', r.why_running),
+      ...row('Comments', r.runner_notes),
+      ...(r.diet ? row('Diet', r.diet) : []),
       ...row('Emergency contact', el('span', {}, `${r.emergency_name} · `, phoneLink(r.emergency_phone))),
       ...row('Waiver', `Signed "${r.waiver_signature}" on ${fullDate(r.waiver_signed_at)}`),
       ...row('Signed up', fullDate(r.created_at))),

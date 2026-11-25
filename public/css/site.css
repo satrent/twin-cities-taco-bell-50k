@@ -155,6 +155,11 @@ legend { padding: 0 8px; font: 400 1.35rem/1.2 var(--display); text-transform: u
 .wide { grid-column: 1 / -1; }
 label { display: block; font-weight: 600; font-size: .95rem; }
 .opt { font-weight: 400; color: var(--muted); }
+.hint { display: block; margin-top: 4px; font-size: .85rem; font-weight: 400; color: var(--muted); }
+.grid-tight { grid-template-columns: 1fr 1fr; gap: 12px; }
+.group-label { margin: 18px 0 10px; font-weight: 700; }
+legend + .group-label { margin-top: 0; }
+.payment-how { padding: 12px 14px; border-radius: 6px; background: var(--cream); font-weight: 600; white-space: pre-line; }
 input:not([type=checkbox]), select, textarea { display: block; width: 100%; margin-top: 5px; padding: 10px 12px; border: 1px solid #b9a7b6; border-radius: 6px; background: #fff; color: var(--ink); font: 400 1rem/1.4 var(--body); }
 [aria-invalid] { border-color: var(--red) !important; border-width: 2px !important; }
 .field-error { display: block; margin-top: 4px; font-size: .88rem; font-weight: 500; color: #a81c20; }
@@ -192,6 +197,7 @@ input:not([type=checkbox]), select, textarea { display: block; width: 100%; marg
   .stats div:nth-child(2) { border-right: 0; }
   .stats div:nth-child(-n+2) { border-bottom: 2px solid rgb(79 22 75 / .2); }
   .grid { grid-template-columns: 1fr; }
+  .grid-tight { grid-template-columns: 1fr 1fr; }
   .footer-grid { grid-template-columns: 1fr; }
   fieldset { padding: 18px 14px; }
 }

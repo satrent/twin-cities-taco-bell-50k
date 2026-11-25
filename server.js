@@ -13,8 +13,28 @@ const isProd = process.env.NODE_ENV === 'production';
 const allowIndexing = process.env.SEARCH_INDEXING === 'on';
 
 export const SHIRT_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
-export const CATEGORIES = ["Men's", "Women's", 'Nonbinary', 'Just here for the burritos'];
-export const DIETS = ['No restrictions', 'Vegetarian', 'Vegan', 'Gluten-free', 'Other'];
+export const SHIRT_COLORS = ['Purple', 'Black'];
+// Stored in the "category" column: it decides the small prize for top male, female, and non-binary finishers.
+export const CATEGORIES = ['Male', 'Female', 'Non-binary', 'Prefer not to say'];
+export const FINISH_TIMES = [
+  '3:45', '4:00', '4:30', '5:00', '5:30', '6:00', '6:30', '7:00', '7:30', '8:00', '8:30',
+  '9:00', '9:30', '10:00', '10:30', '11:00', '11:30', '12:00'
+];
+// Boxes every runner must tick. The form's checkbox names match these keys.
+const REQUIRED_CHECKS = {
+  ack_self_guided: 'Please confirm this is a self-guided fun run.',
+  ack_open_roads: 'Please confirm you understand the roads are open to traffic.',
+  ack_no_support: 'Please confirm you understand there is no guaranteed support.',
+  ack_responsible: 'Please confirm you are responsible for your own safety.',
+  ack_no_refunds: 'Please confirm you understand the refund policy.',
+  pickup_dates: 'Please confirm the packet pickup dates.',
+  pickup_no_same_day: 'Please confirm there is no same-day packet pickup.',
+  pickup_no_special: 'Please confirm there are no special packet pickup arrangements.',
+  fit_to_run: 'Please confirm you are physically able to take part.',
+  is_adult: 'All runners must be 18 or older on race day.',
+  photo_release: 'Please agree to the photo and video release.',
+  waiver_accepted: 'Please accept the waiver to register.'
+};
 
 // ---------- Admin password ----------
 // Use ADMIN_PASSWORD in production. Locally, generate one on first run and keep it in data/.
@@ -131,7 +151,8 @@ app.get('/api/public', (req, res) => {
     deadline: s.deadline,
     refundCutoff: s.refund_cutoff,
     packetPickup: s.packet_pickup,
-    options: { shirtSizes: SHIRT_SIZES, categories: CATEGORIES, diets: DIETS },
+    paymentInstructions: s.payment_instructions,
+    options: { shirtSizes: SHIRT_SIZES, shirtColors: SHIRT_COLORS, categories: CATEGORIES, finishTimes: FINISH_TIMES },
     ...publicStatus(s)
   });
 });
@@ -153,11 +174,20 @@ app.post('/api/register', (req, res) => {
     first_name: clean(b.first_name, 80),
     last_name: clean(b.last_name, 80),
     email: clean(b.email, 200).toLowerCase(),
+    email_confirm: clean(b.email_confirm, 200).toLowerCase(),
     phone: clean(b.phone, 40),
-    hometown: clean(b.hometown, 120),
+    street: clean(b.street, 160),
+    city: clean(b.city, 80),
+    state: clean(b.state, 40),
+    zip: clean(b.zip, 12),
     category: clean(b.category, 60),
     shirt_size: clean(b.shirt_size, 10),
-    diet: clean(b.diet, 40),
+    shirt_color: clean(b.shirt_color, 20),
+    bib_name: clean(b.bib_name, 30),
+    bib_request: clean(b.bib_request, 10),
+    finish_estimate: clean(b.finish_estimate, 10),
+    heard_about: clean(b.heard_about, 300),
+    why_running: clean(b.why_running, 1000),
     runner_notes: clean(b.runner_notes, 1000),
     emergency_name: clean(b.emergency_name, 120),
     emergency_phone: clean(b.emergency_phone, 40),
@@ -168,15 +198,26 @@ app.post('/api/register', (req, res) => {
   if (!reg.first_name) errors.first_name = 'Please enter your first name.';
   if (!reg.last_name) errors.last_name = 'Please enter your last name.';
   if (!isEmail(reg.email)) errors.email = 'Please enter a valid email address.';
+  else if (reg.email_confirm !== reg.email) errors.email_confirm = "The two email addresses don't match.";
   if (!isPhone(reg.phone)) errors.phone = 'Please enter a phone number with area code.';
-  if (!CATEGORIES.includes(reg.category)) errors.category = 'Please choose a category.';
+  if (!reg.street) errors.street = 'Please enter your street address.';
+  if (!reg.city) errors.city = 'Please enter your city.';
+  if (!reg.state) errors.state = 'Please enter your state.';
+  if (!/^\d{5}(-\d{4})?$/.test(reg.zip)) errors.zip = 'Please enter a 5-digit zip code.';
+  if (!CATEGORIES.includes(reg.category)) errors.category = 'Please choose an option.';
   if (!SHIRT_SIZES.includes(reg.shirt_size)) errors.shirt_size = 'Please choose a shirt size.';
-  if (!DIETS.includes(reg.diet)) errors.diet = 'Please choose an option.';
+  if (!SHIRT_COLORS.includes(reg.shirt_color)) errors.shirt_color = 'Please choose a shirt color.';
+  if (!reg.bib_name) errors.bib_name = 'Please enter the name you want on your bib.';
+  if (reg.bib_request && !/^\d{1,4}$/.test(reg.bib_request)) errors.bib_request = 'Bib numbers are up to 4 digits.';
+  if (!FINISH_TIMES.includes(reg.finish_estimate)) errors.finish_estimate = 'Please choose an estimate.';
   if (!reg.emergency_name) errors.emergency_name = 'Please name an emergency contact.';
   if (!isPhone(reg.emergency_phone)) errors.emergency_phone = 'Please enter a phone number with area code.';
-  if (b.is_adult !== true) errors.is_adult = 'All runners must be 18 or older.';
-  if (b.waiver_accepted !== true) errors.waiver_accepted = 'Please accept the waiver to register.';
-  if (!reg.waiver_signature) errors.waiver_signature = 'Please type your full name to sign.';
+  if (!reg.heard_about) errors.heard_about = 'Please tell us how you heard about the run.';
+  if (!reg.why_running) errors.why_running = "Please tell us why you're signing up.";
+  for (const [name, message] of Object.entries(REQUIRED_CHECKS)) if (b[name] !== true) errors[name] = message;
+  if (!reg.waiver_signature) errors.waiver_signature = 'Please type your full legal name to sign.';
+  // Waitlisted runners don't pay unless a spot opens, so only open sign-ups confirm payment.
+  if (state === 'open' && b.payment_sent !== true) errors.payment_sent = 'Please send your registration fee first.';
   if (Object.keys(errors).length) return res.status(400).json({ error: 'Please fix the highlighted fields.', errors });
 
   const now = new Date().toISOString();
@@ -186,12 +227,15 @@ app.post('/api/register', (req, res) => {
   try {
     db.prepare(`
       INSERT INTO registrations
-        (code, year, first_name, last_name, email, phone, hometown, category, shirt_size, diet, runner_notes,
-         emergency_name, emergency_phone, waiver_signature, waiver_signed_at, status, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (code, year, first_name, last_name, email, phone, street, city, state, zip, category, shirt_size,
+         shirt_color, bib_name, bib_request, finish_estimate, heard_about, why_running, runner_notes, diet,
+         emergency_name, emergency_phone, waiver_signature, waiver_signed_at, payment_sent, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      code, year, reg.first_name, reg.last_name, reg.email, reg.phone, reg.hometown, reg.category, reg.shirt_size,
-      reg.diet, reg.runner_notes, reg.emergency_name, reg.emergency_phone, reg.waiver_signature, now, status, now
+      code, year, reg.first_name, reg.last_name, reg.email, reg.phone, reg.street, reg.city, reg.state, reg.zip,
+      reg.category, reg.shirt_size, reg.shirt_color, reg.bib_name, reg.bib_request, reg.finish_estimate,
+      reg.heard_about, reg.why_running, reg.runner_notes, reg.emergency_name, reg.emergency_phone,
+      reg.waiver_signature, now, b.payment_sent === true ? 1 : 0, status, now
     );
   } catch (err) {
     if (String(err.message).includes('UNIQUE')) {
@@ -207,8 +251,7 @@ app.post('/api/register', (req, res) => {
     code,
     status,
     firstName: reg.first_name,
-    fee: Number(settings.fee),
-    paymentInstructions: settings.payment_instructions
+    fee: Number(settings.fee)
   });
 });
 
@@ -262,7 +305,7 @@ admin.use((req, res, next) => {
 const groupCount = (year, column, order) =>
   db.prepare(
     `SELECT ${column} AS label, COUNT(*) AS n FROM registrations
-     WHERE year = ? AND status = 'registered' GROUP BY ${column}`
+     WHERE year = ? AND status = 'registered' AND ${column} != '' GROUP BY ${column}`
   ).all(year).sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
 
 admin.get('/summary', (req, res) => {
@@ -290,8 +333,9 @@ admin.get('/summary', (req, res) => {
       label,
       n: groupCount(year, 'shirt_size', SHIRT_SIZES).find((r) => r.label === label)?.n || 0
     })),
+    shirtColors: groupCount(year, 'shirt_color', SHIRT_COLORS),
     categories: groupCount(year, 'category', CATEGORIES),
-    diets: groupCount(year, 'diet', DIETS)
+    finishTimes: groupCount(year, 'finish_estimate', FINISH_TIMES)
   });
 });
 
@@ -444,11 +488,14 @@ admin.get('/export/registrations.csv', (req, res) => {
   sendCsv(res, `taco-bell-50k-${year}-runners.csv`, [
     ['Code', (r) => r.code], ['Status', (r) => r.status], ['Bib', (r) => r.bib],
     ['First name', (r) => r.first_name], ['Last name', (r) => r.last_name],
-    ['Email', (r) => r.email], ['Phone', (r) => r.phone], ['Hometown', (r) => r.hometown],
-    ['Category', (r) => r.category], ['Shirt', (r) => r.shirt_size], ['Diet', (r) => r.diet],
-    ['Runner notes', (r) => r.runner_notes],
+    ['Email', (r) => r.email], ['Phone', (r) => r.phone],
+    ['Street', (r) => r.street], ['City', (r) => r.city], ['State', (r) => r.state], ['Zip', (r) => r.zip],
+    ['Gender', (r) => r.category], ['Shirt size', (r) => r.shirt_size], ['Shirt color', (r) => r.shirt_color],
+    ['Bib name', (r) => r.bib_name], ['Requested bib', (r) => r.bib_request],
+    ['Finish estimate', (r) => r.finish_estimate], ['Heard about it', (r) => r.heard_about],
+    ['Why they signed up', (r) => r.why_running], ['Comments', (r) => r.runner_notes],
     ['Emergency contact', (r) => r.emergency_name], ['Emergency phone', (r) => r.emergency_phone],
-    ['Paid', (r) => yesNo(r.paid)], ['Packet picked up', (r) => yesNo(r.packet_picked_up)], ['Finished', (r) => yesNo(r.finished)],
+    ['Says they paid', (r) => yesNo(r.payment_sent)], ['Paid', (r) => yesNo(r.paid)], ['Packet picked up', (r) => yesNo(r.packet_picked_up)], ['Finished', (r) => yesNo(r.finished)],
     ['Waiver signature', (r) => r.waiver_signature], ['Waiver signed at', (r) => r.waiver_signed_at],
     ['Admin notes', (r) => r.admin_notes], ['Registered at', (r) => r.created_at]
   ], rows);
