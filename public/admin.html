@@ -26,7 +26,7 @@
 
   <main class="admin-main">
     <form id="login" class="login" hidden>
-      <h1>Race HQ</h1>
+      <h1>Run HQ</h1>
       <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
       <p class="form-error" id="login-error" role="alert" hidden></p>
       <button class="btn btn-primary" type="submit">Log in</button>
@@ -87,8 +87,8 @@
             <option value="closed">Closed (collects a notify list)</option>
           </select>
         </label>
-        <label>Race year <input name="year" inputmode="numeric" required></label>
-        <label>Race date <input name="race_date" required></label>
+        <label>Event year <input name="year" inputmode="numeric" required></label>
+        <label>Event date <input name="race_date" required></label>
         <label>Start time <input name="start_time" required></label>
         <label>Capacity <input name="capacity" inputmode="numeric" required>
           <small>When this fills, new sign-ups join the waitlist.</small></label>
@@ -118,16 +118,16 @@
 
         <form class="panel" id="new-year">
           <h2>2. Start a new year</h2>
-          <p><strong>This permanently deletes every runner</strong>, including emergency contacts, waivers, bibs, and notes, from every year. Then it gets the site ready for the next race:</p>
+          <p><strong>This permanently deletes every runner</strong>, including emergency contacts, waivers, bibs, and notes, from every year. Then it gets the site ready for the next run:</p>
           <ul>
-            <li>The race year changes to the year you enter below.</li>
+            <li>The event year changes to the year you enter below.</li>
             <li>Registration switches to <strong>Coming soon</strong>.</li>
-            <li>The race date, deadlines, refund cutoff, and packet pickup go back to "To be announced."</li>
+            <li>The event date, deadlines, refund cutoff, and packet pickup go back to "To be announced."</li>
             <li>The fee, capacity, start time, and payment instructions stay as they are.</li>
           </ul>
           <p class="data-status" id="new-year-status" role="status"></p>
-          <label>Next race year <input name="year" inputmode="numeric" required></label>
-          <label class="check"><input type="checkbox" name="clear_notify"> Also delete the notify list (<span id="notify-total">0</span> people). Usually you'll want to keep it, since those are the people waiting to hear about the next race.</label>
+          <label>Next event year <input name="year" inputmode="numeric" required></label>
+          <label class="check"><input type="checkbox" name="clear_notify"> Also delete the notify list (<span id="notify-total">0</span> people). Usually you'll want to keep it, since those are the people waiting to hear about the next run.</label>
           <label>Type <strong>DELETE</strong> to confirm <input name="confirm" autocomplete="off" required></label>
           <p class="form-error" id="new-year-error" role="alert" hidden></p>
           <button class="btn btn-danger" type="submit" id="new-year-submit" disabled>Delete runners and start new year</button>

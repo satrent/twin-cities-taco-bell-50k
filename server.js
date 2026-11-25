@@ -31,7 +31,7 @@ const REQUIRED_CHECKS = {
   pickup_no_same_day: 'Please confirm there is no same-day packet pickup.',
   pickup_no_special: 'Please confirm there are no special packet pickup arrangements.',
   fit_to_run: 'Please confirm you are physically able to take part.',
-  is_adult: 'All runners must be 18 or older on race day.',
+  is_adult: 'All runners must be 18 or older on the day of the run.',
   photo_release: 'Please agree to the photo and video release.',
   waiver_accepted: 'Please accept the waiver to register.'
 };
@@ -407,7 +407,7 @@ admin.get('/backup', (req, res, next) => {
   });
 });
 
-// Tool 2: delete runner data and set the site up for the next race.
+// Tool 2: delete runner data and set the site up for the next run.
 admin.post('/new-year', (req, res) => {
   const b = req.body || {};
   const status = dataStatus();
@@ -416,7 +416,7 @@ admin.post('/new-year', (req, res) => {
   }
   if (b.confirm !== 'DELETE') return res.status(400).json({ error: 'Type DELETE to confirm.' });
   const nextYear = String(b.year ?? '');
-  if (!/^20\d\d$/.test(nextYear)) return res.status(400).json({ error: 'Enter the next race year, like 2028.' });
+  if (!/^20\d\d$/.test(nextYear)) return res.status(400).json({ error: 'Enter the next event year, like 2028.' });
   const clearNotify = b.clear_notify === true;
 
   db.exec('BEGIN IMMEDIATE');

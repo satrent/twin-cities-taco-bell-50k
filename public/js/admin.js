@@ -103,7 +103,7 @@ async function loadDashboard() {
   const pct = s.capacity ? Math.min(100, Math.round((s.registered / s.capacity) * 100)) : 0;
   const root = $('tab-dashboard');
   root.replaceChildren(
-    el('div', { class: 'toolbar' }, el('h1', {}, `${s.year} Race HQ`)),
+    el('div', { class: 'toolbar' }, el('h1', {}, `${s.year} Run HQ`)),
     el('div', { class: 'capacity panel' },
       el('div', { class: 'capacity-head' },
         el('span', { class: 'hero-number' }, String(s.registered)),

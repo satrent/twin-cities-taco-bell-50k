@@ -86,7 +86,7 @@ export const DEFAULT_SETTINGS = {
   year: '2027',
   race_date: 'Date coming soon',
   start_time: '6:30 AM',
-  // 'soon' (before launch), 'open', or 'closed' (after the race). A new database starts at 'soon'
+  // 'soon' (before launch), 'open', or 'closed' (after the run). A new database starts at 'soon'
   // so nobody can sign up on a fresh deploy until an organizer opens registration.
   registration_mode: 'soon',
   capacity: '100',

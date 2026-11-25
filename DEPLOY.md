@@ -17,7 +17,7 @@ Cost: about $7/month for the Starter server plus about $0.25/month for a 1 GB di
 **Julie**
 - [ ] Create the Render account, turn on two-factor authentication, and add a card under Billing.
 - [ ] In a password manager, generate the site's **admin password**: at least 16 characters (20+ is
-      better). It's the login for the race admin pages. Don't send it to Trent in a text. If he needs
+      better). It's the login for the admin pages. Don't send it to Trent in a text. If he needs
       admin access, share it through a password manager.
 
 ## On the screen share (Julie clicks, Trent guides)
@@ -87,9 +87,9 @@ Cost: about $7/month for the Starter server plus about $0.25/month for a 1 GB di
   replaces the whole disk and loses anything since that snapshot. For a copy you keep yourself, use
   Admin > **Backups & new year** > **Download backup**. It's a complete copy of the database, so
   store it somewhere private.
-- **After the race:** in Admin > **Backups & new year**, download a backup, then use
+- **After the run:** in Admin > **Backups & new year**, download a backup, then use
   **Start a new year**. It deletes every runner (the notify list is kept unless you choose otherwise),
-  sets the new race year, switches registration to Coming soon, and resets the dates to
+  sets the new event year, switches registration to Coming soon, and resets the dates to
   "To be announced." It refuses to run unless a backup has been downloaded since the last change.
 - **Changing the admin password (Julie):** edit `ADMIN_PASSWORD` under the service's Environment
   settings and save. Render redeploys, and everyone gets logged out.
