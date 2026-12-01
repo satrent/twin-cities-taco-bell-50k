@@ -68,7 +68,7 @@ form.addEventListener('submit', async (event) => {
   const body = Object.fromEntries(new FormData(form));
   form.querySelectorAll('input[type=checkbox]').forEach((box) => { body[box.name] = box.checked; });
 
-  const label = submit.textContent;
+  let label = submit.textContent;
   submit.disabled = true;
   submit.textContent = 'Saving...';
   try {
@@ -79,6 +79,16 @@ form.addEventListener('submit', async (event) => {
     });
     const data = await res.json();
     if (!res.ok) {
+      const payment = document.getElementById('payment');
+      if (data.errors?.payment_sent && payment.hidden) {
+        // The page loaded as waitlist-only, but a spot opened before they submitted. Show the
+        // payment step so they can take it, instead of an error on a box they can't see.
+        payment.hidden = false;
+        document.getElementById('waitlist-banner').hidden = true;
+        document.querySelector('[data-spots-text]').textContent = 'A spot just opened';
+        label = 'Save my spot';
+        data.error = 'Good news: a spot just opened up! To take it, send your registration fee (see below), tick the box, and submit again.';
+      }
       Object.entries(data.errors || {}).forEach(([name, message]) => showFieldError(name, message));
       formError.textContent = data.error;
       formError.hidden = false;
@@ -88,13 +98,20 @@ form.addEventListener('submit', async (event) => {
     }
 
     const onWaitlist = data.status === 'waitlist';
+    let next;
+    if (!onWaitlist) {
+      next = `Thanks for sending your $${data.fee} fee. We'll confirm once it comes through. Keep this code in case you need to reach us.`;
+    } else if (body.payment_sent) {
+      // The page showed open spots, but the last one filled after they'd paid and before they submitted.
+      next = `The last spot filled while you were signing up, so you're on the waitlist instead. Since you already sent your $${data.fee} fee, we'll be in touch about it. Keep this code in case you need to reach us.`;
+    } else {
+      next = "We'll reach out if a spot opens. You don't need to pay anything yet.";
+    }
     document.getElementById('done-title').textContent = onWaitlist
       ? `You're on the waitlist, ${data.firstName}!`
       : `You're in, ${data.firstName}!`;
     document.getElementById('done-code').textContent = data.code;
-    document.getElementById('done-next').textContent = onWaitlist
-      ? "We'll reach out if a spot opens. You don't need to pay anything yet."
-      : `Thanks for sending your $${data.fee} fee. We'll confirm once it comes through. Keep this code in case you need to reach us.`;
+    document.getElementById('done-next').textContent = next;
     form.hidden = true;
     document.getElementById('waitlist-banner').hidden = true;
     const done = document.getElementById('done');
