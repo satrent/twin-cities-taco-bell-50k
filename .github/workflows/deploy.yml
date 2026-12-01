@@ -1,0 +1,32 @@
+# Puts the site live on Render after every push to main, by calling Render's deploy hook.
+# The hook URL is a secret: save it under the repo's Settings > Secrets and variables > Actions
+# as RENDER_DEPLOY_HOOK. Each deploy takes the site offline for about a minute (see DEPLOY.md).
+name: Deploy to Render
+
+on:
+  push:
+    branches: [main]
+    # Doc-only changes don't need a deploy (and its minute of downtime).
+    paths-ignore: ['**.md']
+  # Also lets you deploy by hand from the Actions tab.
+  workflow_dispatch:
+
+# If two pushes land close together, finish one deploy before starting the next.
+concurrency:
+  group: render-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the Render deploy hook
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "::error::The RENDER_DEPLOY_HOOK secret isn't set, so nothing was deployed. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          curl --fail --silent --show-error -X POST "$RENDER_DEPLOY_HOOK"
+          echo "Render is deploying. The site is back in about a minute."

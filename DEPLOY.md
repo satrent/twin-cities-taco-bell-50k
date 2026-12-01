@@ -69,14 +69,19 @@ Cost: about $7/month for the Starter server plus about $0.25/month for a 1 GB di
 
 ## Afterward
 
-- **Sending an update (Trent):** push to `main` on GitHub, then trigger the deploy link:
+- **Sending an update (Trent):** push to `main` on GitHub. The **Deploy to Render** GitHub Action
+  (`.github/workflows/deploy.yml`) calls the deploy link for you. It needs the link saved once as a
+  repository secret named `RENDER_DEPLOY_HOOK` (GitHub > Settings > Secrets and variables > Actions).
+  Pushes that only change `.md` files don't deploy. To deploy without pushing, use **Run workflow** on
+  the Actions tab, or call the link yourself:
 
   ```bash
   curl -X POST "$RENDER_DEPLOY_HOOK"
   ```
 
   Each deploy takes the site offline for about a minute, because a service with a disk stops the old
-  copy before starting the new one. Avoid deploying while registration is busy.
+  copy before starting the new one. Avoid pushing to `main` while registration is busy; work on
+  another branch and merge later.
 - **Letting search engines list the site:** the site tells search engines not to list it until
   you're ready. To go public, add `SEARCH_INDEXING` with the value `on` under the service's
   **Environment** settings and save. Render redeploys. To hide it again, delete the variable and save.
