@@ -67,6 +67,37 @@ Cost: about $7/month for the Starter server plus about $0.25/month for a 1 GB di
    exactly those records.
 3. Wait for Render to verify. HTTPS is set up automatically.
 
+## Connecting Stripe (Julie)
+
+Runners are only registered once they've paid, so registration can't open until this is done. Do it
+in a Stripe **sandbox** first, then repeat with the real account. The two secrets go straight from
+Stripe into Render. Don't send them by text, email, or chat.
+
+1. In the site's Admin > Settings, set Registration to **Coming soon**.
+2. In Stripe, go to **Developers > API keys** and create a **restricted key** named `Website`. Set
+   **Checkout Sessions** to **Write** and leave everything else at None. Copy the key (`rk_test_…`, or
+   `rk_live_…` for the real account).
+3. In Stripe, go to **Developers > Webhooks** and add an endpoint (or "event destination"):
+   - **URL:** `https://twin-cities-taco-bell-50k.onrender.com/api/stripe/webhook`
+   - **Events:** `checkout.session.completed` and `checkout.session.expired`
+   - Copy its **signing secret** (`whsec_…`).
+4. In Render, open the service's **Environment** settings, add both, and save. Render redeploys.
+
+   | Key | Value |
+   |---|---|
+   | `STRIPE_SECRET_KEY` | the restricted key |
+   | `STRIPE_WEBHOOK_SECRET` | the signing secret |
+
+5. Admin > Settings now says whether Stripe is in test mode or taking real cards.
+6. To test in the sandbox, open registration briefly, sign up, and pay with card
+   `4242 4242 4242 4242`, any future expiry, and any CVC. The runner should show as paid in Admin, and
+   the webhook should show a successful delivery in Stripe. Then go back to **Coming soon**.
+
+Use the key and signing secret from the same place: both sandbox, or both real. If a payment page
+won't open, Render's log says why, such as a permission the key is missing.
+
+**Refunds:** refund the payment in Stripe, then set the runner to **Cancelled** in Admin.
+
 ## Afterward
 
 - **Sending an update (Trent):** push to `main` on GitHub. The **Deploy to Render** GitHub Action
@@ -86,11 +117,7 @@ Cost: about $7/month for the Starter server plus about $0.25/month for a 1 GB di
   you're ready. To go public, add `SEARCH_INDEXING` with the value `on` under the service's
   **Environment** settings and save. Render redeploys. To hide it again, delete the variable and save.
   It can take search engines days or weeks to notice either change.
-- **Taking payment (Julie):** in Stripe, create a Payment Link for the registration fee. Paste it
-  (`https://buy.stripe.com/…`) into Admin > Settings > **Stripe payment link**. Stripe sets the amount
-  charged, so if the fee changes, change it in both places. Each payment carries the runner's
-  confirmation code as its client reference ID; use it to find the runner and tick **Paid**. Links
-  with `/test_` in them are for testing and don't take real money, so swap in the live one before opening.
+- **Taking payment:** see [Connecting Stripe](#connecting-stripe-julie) below.
 - **Opening registration:** Admin > Settings > Registration > **Open**, once the date, capacity,
   fee, and deadlines are filled in.
 - **Backups:** Render snapshots the disk once a day and keeps each snapshot for 7 days. A restore

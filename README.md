@@ -19,7 +19,10 @@ The first start generates an admin password in `data/admin-password.txt`. In pro
 
 `npm run reset` removes all runners and notify-list entries, real and demo alike. Settings stay.
 
-`npm test` runs the tests against a throwaway database.
+`npm test` runs the tests against throwaway databases and a fake Stripe.
+
+Registration can only open when `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are set. Runners are
+registered once Stripe confirms payment; until then their spot is held for about 35 minutes.
 
 ## Where things live
 
@@ -42,6 +45,5 @@ See [DEPLOY.md](DEPLOY.md) for setting up Render, connecting the domain, and sen
 
 ## Not built yet
 
-- Marking runners paid automatically. With a Stripe payment link saved in Admin > Settings, runners
-  pay on Stripe right after registering, but organizers still mark them paid by hand.
+- Refunds. Julie refunds in the Stripe Dashboard, then marks the runner cancelled in the admin.
 - Confirmation emails. Runners see their confirmation code on screen.

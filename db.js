@@ -53,6 +53,19 @@ db.exec(`
     email      TEXT NOT NULL UNIQUE COLLATE NOCASE,
     created_at TEXT NOT NULL
   );
+
+  -- Sign-ups waiting on payment. Each holds a spot until hold_until, and becomes a registration once paid.
+  CREATE TABLE IF NOT EXISTS checkouts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT UNIQUE,
+    code       TEXT NOT NULL UNIQUE,
+    year       INTEGER NOT NULL,
+    email      TEXT NOT NULL COLLATE NOCASE,
+    data       TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    hold_until INTEGER NOT NULL,
+    UNIQUE (year, email)
+  );
 `);
 
 // Databases made before the notify form asked for first and last name separately.
@@ -70,8 +83,10 @@ for (const [col, type] of [
   ['shirt_color', "TEXT NOT NULL DEFAULT ''"], ['bib_name', "TEXT NOT NULL DEFAULT ''"],
   ['bib_request', "TEXT NOT NULL DEFAULT ''"], ['finish_estimate', "TEXT NOT NULL DEFAULT ''"],
   ['heard_about', "TEXT NOT NULL DEFAULT ''"], ['why_running', "TEXT NOT NULL DEFAULT ''"],
-  // The runner's own say-so that they sent the fee. Organizers still confirm with "paid".
-  ['payment_sent', 'INTEGER NOT NULL DEFAULT 0']
+  // No longer asked, now that runners pay on Stripe. It stays so older rows keep their answers.
+  ['payment_sent', 'INTEGER NOT NULL DEFAULT 0'],
+  ['stripe_session', "TEXT NOT NULL DEFAULT ''"], ['stripe_payment', "TEXT NOT NULL DEFAULT ''"],
+  ['amount_paid', 'INTEGER NOT NULL DEFAULT 0'] // cents
 ]) {
   if (!registrationColumns.includes(col)) db.exec(`ALTER TABLE registrations ADD COLUMN ${col} ${type}`);
 }
@@ -93,12 +108,7 @@ export const DEFAULT_SETTINGS = {
   fee: '85',
   deadline: 'To be announced',
   refund_cutoff: 'To be announced',
-  packet_pickup: 'To be announced',
-  // Shown on the form, where runners confirm they've paid before submitting.
-  // Used only while payment_link is blank.
-  payment_instructions: "We'll email you payment details soon. Your spot is held in the meantime.",
-  // Stripe Payment Link. When set, runners register first and then get a button to pay on Stripe.
-  payment_link: ''
+  packet_pickup: 'To be announced'
 };
 
 const insertDefault = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');

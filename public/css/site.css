@@ -159,7 +159,6 @@ label { display: block; font-weight: 600; font-size: .95rem; }
 .grid-tight { grid-template-columns: 1fr 1fr; gap: 12px; }
 .group-label { margin: 18px 0 10px; font-weight: 700; }
 legend + .group-label { margin-top: 0; }
-.payment-how { padding: 12px 14px; border-radius: 6px; background: var(--cream); font-weight: 600; white-space: pre-line; }
 input:not([type=checkbox]), select, textarea { display: block; width: 100%; margin-top: 5px; padding: 10px 12px; border: 1px solid #b9a7b6; border-radius: 6px; background: #fff; color: var(--ink); font: 400 1rem/1.4 var(--body); }
 [aria-invalid] { border-color: var(--red) !important; border-width: 2px !important; }
 .field-error { display: block; margin-top: 4px; font-size: .88rem; font-weight: 500; color: #a81c20; }

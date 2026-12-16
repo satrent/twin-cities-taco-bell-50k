@@ -236,7 +236,7 @@ function openDetail(id) {
       ...row('Bib name', r.bib_name),
       ...row('Requested bib', r.bib_request),
       ...row('Finish estimate', r.finish_estimate),
-      ...row('Says they paid', r.payment_sent ? 'Yes' : 'No'),
+      ...(r.stripe_payment ? row('Stripe payment', `${money(r.amount_paid / 100)} · ${r.stripe_payment}`) : []),
       ...row('Heard about it', r.heard_about),
       ...row('Why they signed up', r.why_running),
       ...row('Comments', r.runner_notes),
@@ -285,6 +285,11 @@ async function loadSettings() {
   Object.entries(values).forEach(([key, value]) => {
     if (form.elements[key]) form.elements[key].value = value;
   });
+  $('stripe-status').textContent = {
+    live: 'Stripe is connected. Runners pay with real cards.',
+    test: "Stripe is in test mode. Payments aren't real, so don't open registration to the public yet.",
+    off: "Stripe isn't connected, so registration can't open yet."
+  }[values.stripeMode];
 }
 
 // ---------- Backups & new year ----------

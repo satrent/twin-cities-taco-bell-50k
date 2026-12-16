@@ -6,6 +6,11 @@ import { fileURLToPath } from 'node:url';
 import {
   db, dataDir, getSettings, saveSettings, registeredCount, DEFAULT_SETTINGS, getMeta, setMeta, markDataChanged
 } from './db.js';
+import { readWebhook, stripeMode, stripeReady } from './stripe.js';
+import {
+  activeHolds, CheckoutBusyError, checkoutResult, completeCheckout, existingRegistration, forgetExpired,
+  insertRegistration, purgeOldCheckouts, releaseByCode, releaseByEmail, startCheckout
+} from './checkout.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3050;
@@ -71,6 +76,7 @@ setInterval(() => {
   const now = Date.now();
   for (const [key, times] of hits) if (now - times[times.length - 1] > 60 * 60 * 1000) hits.delete(key);
   for (const [token, expires] of sessions) if (expires < now) sessions.delete(token);
+  purgeOldCheckouts();
 }, 10 * 60 * 1000).unref();
 
 function readCookie(req, name) {
@@ -92,8 +98,6 @@ function requireAdmin(req, res, next) {
 }
 
 // ---------- Validation helpers ----------
-const isStripeLink = (value) =>
-  URL.canParse(value) && new URL(value).origin === 'https://buy.stripe.com' && new URL(value).pathname !== '/';
 const clean = (value, max = 200) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const isPhone = (value) => (value.match(/\d/g) || []).length >= 10;
@@ -108,11 +112,12 @@ function newCode() {
 
 function publicStatus(settings) {
   const year = Number(settings.year);
-  const taken = registeredCount(year);
+  const taken = registeredCount(year) + activeHolds(year);
   const capacity = Number(settings.capacity);
   const spotsLeft = Math.max(capacity - taken, 0);
   let status = 'open';
-  if (settings.registration_mode === 'soon') status = 'soon';
+  // Nobody can register without paying, so registration can't open until Stripe is connected.
+  if (settings.registration_mode === 'soon' || (settings.registration_mode === 'open' && !stripeReady)) status = 'soon';
   else if (settings.registration_mode !== 'open') status = 'closed';
   else if (spotsLeft === 0) status = 'waitlist';
   return { status, spotsLeft };
@@ -124,6 +129,18 @@ app.disable('x-powered-by');
 // On Render, requests pass through two proxies: Cloudflare, then Render's load balancer. Trusting
 // both makes req.ip the visitor's address (not a Cloudflare server's), so rate limits work per person.
 app.set('trust proxy', isProd ? 2 : false);
+
+// Stripe's "someone paid" notification. It needs the raw body to check the signature, so it comes
+// before the JSON parser. If this fails, Stripe sends the notification again later.
+app.post('/api/stripe/webhook', express.raw({ type: () => true, limit: '1mb' }), (req, res) => {
+  const event = readWebhook(req.body, req.get('stripe-signature'));
+  if (!event) return res.status(400).json({ error: 'Bad signature.' });
+  const session = event.data?.object;
+  if (event.type === 'checkout.session.completed') completeCheckout(session);
+  if (event.type === 'checkout.session.expired') forgetExpired(session.id);
+  res.json({ received: true });
+});
+
 app.use(express.json({ limit: '20kb' }));
 
 app.use((req, res, next) => {
@@ -153,15 +170,12 @@ app.get('/api/public', (req, res) => {
     deadline: s.deadline,
     refundCutoff: s.refund_cutoff,
     packetPickup: s.packet_pickup,
-    paymentInstructions: s.payment_instructions,
-    // The link itself is only given out after registering, so nobody pays without a spot.
-    payOnline: Boolean(s.payment_link),
     options: { shirtSizes: SHIRT_SIZES, shirtColors: SHIRT_COLORS, categories: CATEGORIES, finishTimes: FINISH_TIMES },
     ...publicStatus(s)
   });
 });
 
-app.post('/api/register', (req, res) => {
+app.post('/api/register', async (req, res) => {
   if (tooMany(`register:${req.ip}`, 30, 60 * 60 * 1000)) {
     return res.status(429).json({ error: 'Too many attempts. Please try again later.' });
   }
@@ -170,7 +184,7 @@ app.post('/api/register', (req, res) => {
   if (clean(b.website)) return res.json({ code: 'TB-THANKS', status: 'registered' });
 
   const settings = getSettings();
-  const { status: state } = publicStatus(settings);
+  let { status: state } = publicStatus(settings);
   if (state === 'soon') return res.status(409).json({ error: "Registration hasn't opened yet." });
   if (state === 'closed') return res.status(409).json({ error: 'Registration is closed right now.' });
 
@@ -220,53 +234,75 @@ app.post('/api/register', (req, res) => {
   if (!reg.why_running) errors.why_running = "Please tell us why you're signing up.";
   for (const [name, message] of Object.entries(REQUIRED_CHECKS)) if (b[name] !== true) errors[name] = message;
   if (!reg.waiver_signature) errors.waiver_signature = 'Please type your full legal name to sign.';
-  // Waitlisted runners don't pay unless a spot opens, so only open sign-ups confirm payment.
-  // With a Stripe link, runners pay after this step instead.
-  if (state === 'open' && !settings.payment_link && b.payment_sent !== true) errors.payment_sent = 'Please send your registration fee first.';
   if (Object.keys(errors).length) return res.status(400).json({ error: 'Please fix the highlighted fields.', errors });
 
-  const now = new Date().toISOString();
   const year = Number(settings.year);
-  const status = state === 'waitlist' ? 'waitlist' : 'registered';
-  const code = newCode();
+  // If they started paying earlier and came back, drop that attempt and start fresh.
   try {
-    db.prepare(`
-      INSERT INTO registrations
-        (code, year, first_name, last_name, email, phone, street, city, state, zip, category, shirt_size,
-         shirt_color, bib_name, bib_request, finish_estimate, heard_about, why_running, runner_notes, diet,
-         emergency_name, emergency_phone, waiver_signature, waiver_signed_at, payment_sent, status, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      code, year, reg.first_name, reg.last_name, reg.email, reg.phone, reg.street, reg.city, reg.state, reg.zip,
-      reg.category, reg.shirt_size, reg.shirt_color, reg.bib_name, reg.bib_request, reg.finish_estimate,
-      reg.heard_about, reg.why_running, reg.runner_notes, reg.emergency_name, reg.emergency_phone,
-      reg.waiver_signature, now, b.payment_sent === true ? 1 : 0, status, now
-    );
+    await releaseByEmail(year, reg.email);
   } catch (err) {
-    if (String(err.message).includes('UNIQUE')) {
-      return res.status(409).json({
-        error: 'That email is already registered for this year.',
-        errors: { email: 'That email is already registered for this year.' }
-      });
-    }
-    throw err;
+    return checkoutFailed(err, res);
   }
-  markDataChanged();
-  let payUrl = null;
-  // Skip the link if they say they already paid (the page loaded before the link was added).
-  if (settings.payment_link && status === 'registered' && b.payment_sent !== true) {
-    const url = new URL(settings.payment_link);
-    // Stripe stores this with the payment, so organizers can match it to the runner.
-    url.searchParams.set('client_reference_id', code);
-    payUrl = url.href;
+
+  // From here to startCheckout there is no waiting, so two people can't take the same last spot.
+  ({ status: state } = publicStatus(getSettings()));
+  if (state === 'soon' || state === 'closed') return res.status(409).json({ error: 'Registration just closed.' });
+  const existing = existingRegistration(year, reg.email);
+  // Waitlisted and cancelled runners may sign up again when there's a spot to pay for.
+  if (existing && (existing.status === 'registered' || state === 'waitlist')) {
+    const message = existing.status === 'waitlist'
+      ? "That email is already on the waitlist. We'll reach out if a spot opens."
+      : 'That email is already registered for this year.';
+    return res.status(409).json({ error: message, errors: { email: message } });
   }
-  res.status(201).json({
-    code,
-    status,
-    payUrl,
-    firstName: reg.first_name,
-    fee: Number(settings.fee)
-  });
+  if (state === 'open' && b.joining_waitlist === true) {
+    return res.status(409).json({ error: 'A spot just opened up.', spotOpened: true });
+  }
+
+  const now = new Date().toISOString();
+  const code = newCode();
+  const { email_confirm, ...answers } = reg;
+  const data = { ...answers, waiver_signed_at: now, created_at: now };
+  if (state === 'waitlist') {
+    insertRegistration({ ...data, code, year, status: 'waitlist' });
+    return res.status(201).json({ code, status: 'waitlist', firstName: reg.first_name });
+  }
+  try {
+    const baseUrl = `${isProd ? 'https' : req.protocol}://${req.get('host')}`;
+    const checkoutUrl = await startCheckout({ code, year, data, feeDollars: Number(settings.fee), baseUrl });
+    res.json({ checkoutUrl });
+  } catch (err) {
+    checkoutFailed(err, res);
+  }
+});
+
+function checkoutFailed(err, res) {
+  if (err instanceof CheckoutBusyError) {
+    return res.status(409).json({ error: 'Your payment page is already opening. If nothing happens, try again in a minute.' });
+  }
+  console.error(err);
+  res.status(502).json({ error: "We couldn't reach our payment service. You haven't been charged. Please try again in a minute." });
+}
+
+const paidResult = (r) => ({ state: 'paid', code: r.code, status: r.status, firstName: r.first_name });
+
+app.get('/api/checkout/:session', async (req, res) => {
+  if (tooMany(`checkout:${req.ip}`, 200, 60 * 60 * 1000)) {
+    return res.status(429).json({ error: 'Too many attempts. Please try again later.' });
+  }
+  res.set('Cache-Control', 'no-store');
+  if (!/^cs_\w{1,200}$/.test(req.params.session)) return res.status(404).json({ state: 'unknown' });
+  const { state, registration } = await checkoutResult(req.params.session);
+  res.json(registration ? paidResult(registration) : { state });
+});
+
+// The runner backed out of Stripe's page, so free their spot right away.
+app.post('/api/checkout/cancel', async (req, res) => {
+  if (tooMany(`cancel:${req.ip}`, 60, 60 * 60 * 1000)) {
+    return res.status(429).json({ error: 'Too many attempts. Please try again later.' });
+  }
+  const registration = await releaseByCode(clean(req.body?.code, 20));
+  res.json(registration ? paidResult(registration) : { state: 'cancelled' });
 });
 
 app.post('/api/notify', (req, res) => {
@@ -431,6 +467,9 @@ admin.post('/new-year', (req, res) => {
   if (b.confirm !== 'DELETE') return res.status(400).json({ error: 'Type DELETE to confirm.' });
   const nextYear = String(b.year ?? '');
   if (!/^20\d\d$/.test(nextYear)) return res.status(400).json({ error: 'Enter the next event year, like 2028.' });
+  if (activeHolds(status.year)) {
+    return res.status(409).json({ error: 'Someone is in the middle of paying. Close registration and try again in 40 minutes.' });
+  }
   const clearNotify = b.clear_notify === true;
 
   db.exec('BEGIN IMMEDIATE');
@@ -438,8 +477,9 @@ admin.post('/new-year', (req, res) => {
   let removedNotify = 0;
   try {
     removedRunners = db.prepare('DELETE FROM registrations').run().changes;
+    db.prepare('DELETE FROM checkouts').run();
     if (clearNotify) removedNotify = db.prepare('DELETE FROM notify_list').run().changes;
-    // Dates and deadlines go back to placeholders; fee, capacity and payment text carry over.
+    // Dates and deadlines go back to placeholders; fee and capacity carry over.
     saveSettings({
       year: nextYear,
       registration_mode: 'soon',
@@ -464,7 +504,7 @@ admin.get('/notify', (req, res) => {
   res.json(db.prepare('SELECT * FROM notify_list ORDER BY created_at DESC').all());
 });
 
-admin.get('/settings', (req, res) => res.json(getSettings()));
+admin.get('/settings', (req, res) => res.json({ ...getSettings(), stripeMode }));
 
 admin.put('/settings', (req, res) => {
   const b = req.body || {};
@@ -474,12 +514,12 @@ admin.put('/settings', (req, res) => {
   }
   if ('year' in next && !/^20\d\d$/.test(next.year)) return res.status(400).json({ error: 'Year must look like 2027.' });
   if ('capacity' in next && !/^\d{1,5}$/.test(next.capacity)) return res.status(400).json({ error: 'Capacity must be a whole number.' });
-  if ('fee' in next && !/^\d{1,5}$/.test(next.fee)) return res.status(400).json({ error: 'Fee must be a whole dollar amount.' });
+  if ('fee' in next && !/^[1-9]\d{0,4}$/.test(next.fee)) return res.status(400).json({ error: 'Fee must be a whole dollar amount.' });
   if ('registration_mode' in next && !['soon', 'open', 'closed'].includes(next.registration_mode)) {
     return res.status(400).json({ error: 'Registration must be coming soon, open, or closed.' });
   }
-  if (next.payment_link && !isStripeLink(next.payment_link)) {
-    return res.status(400).json({ error: 'The Stripe payment link must start with https://buy.stripe.com/' });
+  if (next.registration_mode === 'open' && !stripeReady) {
+    return res.status(400).json({ error: "Registration can't open until Stripe is connected. See DEPLOY.md." });
   }
   saveSettings(next);
   res.json(getSettings());
@@ -512,7 +552,9 @@ admin.get('/export/registrations.csv', (req, res) => {
     ['Finish estimate', (r) => r.finish_estimate], ['Heard about it', (r) => r.heard_about],
     ['Why they signed up', (r) => r.why_running], ['Comments', (r) => r.runner_notes],
     ['Emergency contact', (r) => r.emergency_name], ['Emergency phone', (r) => r.emergency_phone],
-    ['Says they paid', (r) => yesNo(r.payment_sent)], ['Paid', (r) => yesNo(r.paid)], ['Packet picked up', (r) => yesNo(r.packet_picked_up)], ['Finished', (r) => yesNo(r.finished)],
+    ['Paid', (r) => yesNo(r.paid)],
+    ['Amount paid', (r) => (r.amount_paid ? (r.amount_paid / 100).toFixed(2) : '')], ['Stripe payment', (r) => r.stripe_payment],
+    ['Packet picked up', (r) => yesNo(r.packet_picked_up)], ['Finished', (r) => yesNo(r.finished)],
     ['Waiver signature', (r) => r.waiver_signature], ['Waiver signed at', (r) => r.waiver_signed_at],
     ['Admin notes', (r) => r.admin_notes], ['Registered at', (r) => r.created_at]
   ], rows);
@@ -543,5 +585,6 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, () => {
   console.log(isProd ? `Taco Bell 50k site listening on port ${PORT}` : `Taco Bell 50k site running at http://localhost:${PORT}`);
+  console.log(`Stripe: ${stripeMode}${stripeReady ? '' : ' (registration stays off until STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are set)'}`);
   console.log(allowIndexing ? 'Search engines may list the site.' : 'Hidden from search engines (set SEARCH_INDEXING=on to allow).');
 });
