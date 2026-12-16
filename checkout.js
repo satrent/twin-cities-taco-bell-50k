@@ -26,7 +26,9 @@ export function purgeOldCheckouts() {
   db.prepare('DELETE FROM checkouts WHERE created_at < ?').run(Date.now() - KEEP_MS);
 }
 
-export function insertRegistration(row) {
+export function insertRegistration(answers) {
+  // The live database predates diet having a default, so it must always be given a value.
+  const row = { diet: '', ...answers };
   const columns = Object.keys(row); // names come from our code, never from the request
   db.prepare(`INSERT INTO registrations (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
     .run(...Object.values(row));

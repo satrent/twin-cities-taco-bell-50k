@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { startFakeStripe } from './fake-stripe.js';
+import { FIRST_SCHEMA } from './first-schema.js';
 
 const PORT = 3987;
 const STRIPE_PORT = 3988;
@@ -21,6 +22,9 @@ let db;
 async function startServer(port, env) {
   const dir = mkdtempSync(join(tmpdir(), 'taco50k-test-'));
   dirs.push(dir);
+  const old = new DatabaseSync(join(dir, 'taco50k.db'));
+  old.exec(FIRST_SCHEMA);
+  old.close();
   const child = spawn(process.execPath, ['server.js'], {
     env: { ...process.env, STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '', NODE_ENV: 'test', PORT: port, DATA_DIR: dir, ADMIN_PASSWORD: 'test-only', ...env },
     stdio: ['ignore', 'pipe', 'ignore']
