@@ -95,7 +95,10 @@ export const DEFAULT_SETTINGS = {
   refund_cutoff: 'To be announced',
   packet_pickup: 'To be announced',
   // Shown on the form, where runners confirm they've paid before submitting.
-  payment_instructions: "We'll email you payment details soon. Your spot is held in the meantime."
+  // Used only while payment_link is blank.
+  payment_instructions: "We'll email you payment details soon. Your spot is held in the meantime.",
+  // Stripe Payment Link. When set, runners register first and then get a button to pay on Stripe.
+  payment_link: ''
 };
 
 const insertDefault = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');

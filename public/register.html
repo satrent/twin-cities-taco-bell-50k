@@ -125,9 +125,13 @@
 
       <fieldset id="payment">
         <legend>Pay your $<span data-bind="fee">85</span></legend>
-        <p>Your fee covers your t-shirt, bib, medal, photography, and more. Please send it before you submit this form.</p>
-        <p class="payment-how" data-bind="paymentInstructions"></p>
-        <label class="check"><input type="checkbox" name="payment_sent"> I've sent my $<span data-bind="fee">85</span> registration fee.</label>
+        <p>Your fee covers your t-shirt, bib, medal, photography, and more.</p>
+        <p id="pay-online" hidden>After you save your spot, you'll get a button to pay securely on Stripe.</p>
+        <div id="pay-manual">
+          <p>Please send it before you submit this form.</p>
+          <p class="payment-how" data-bind="paymentInstructions"></p>
+          <label class="check"><input type="checkbox" name="payment_sent"> I've sent my $<span data-bind="fee">85</span> registration fee.</label>
+        </div>
       </fieldset>
 
       <label class="hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>
@@ -141,6 +145,7 @@
       <p>Your confirmation code</p>
       <p class="code" id="done-code"></p>
       <p id="done-next"></p>
+      <p><a class="btn btn-primary" id="done-pay" target="_blank" rel="noopener" hidden></a></p>
       <p><a class="btn" href="/">Back to event info</a></p>
     </section>
 

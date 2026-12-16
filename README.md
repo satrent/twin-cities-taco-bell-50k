@@ -19,6 +19,8 @@ The first start generates an admin password in `data/admin-password.txt`. In pro
 
 `npm run reset` removes all runners and notify-list entries, real and demo alike. Settings stay.
 
+`npm test` runs the tests against a throwaway database.
+
 ## Where things live
 
 - `server.js`: pages, public API, and admin API
@@ -40,5 +42,6 @@ See [DEPLOY.md](DEPLOY.md) for setting up Render, connecting the domain, and sen
 
 ## Not built yet
 
-- Taking payment. Organizers mark runners paid by hand in the admin.
+- Marking runners paid automatically. With a Stripe payment link saved in Admin > Settings, runners
+  pay on Stripe right after registering, but organizers still mark them paid by hand.
 - Confirmation emails. Runners see their confirmation code on screen.

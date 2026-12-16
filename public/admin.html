@@ -96,7 +96,9 @@
         <label>Registration deadline <input name="deadline" required></label>
         <label>Refund cutoff <input name="refund_cutoff" required></label>
         <label>Packet pickup dates <input name="packet_pickup" required></label>
-        <label class="wide">Payment instructions (shown on the registration form)
+        <label class="wide">Stripe payment link <input name="payment_link" type="url" placeholder="https://buy.stripe.com/...">
+          <small>Runners get a button to pay here right after they register. Stripe sets the amount, so keep it the same as the fee above. You still mark runners paid yourself.</small></label>
+        <label class="wide">Payment instructions (shown on the registration form only if there's no Stripe link)
           <textarea name="payment_instructions" rows="3" required></textarea></label>
         <p class="form-error wide" id="settings-error" role="alert" hidden></p>
         <div class="wide save-row">
@@ -123,7 +125,7 @@
             <li>The event year changes to the year you enter below.</li>
             <li>Registration switches to <strong>Coming soon</strong>.</li>
             <li>The event date, deadlines, refund cutoff, and packet pickup go back to "To be announced."</li>
-            <li>The fee, capacity, start time, and payment instructions stay as they are.</li>
+            <li>The fee, capacity, start time, payment instructions, and Stripe link stay as they are.</li>
           </ul>
           <p class="data-status" id="new-year-status" role="status"></p>
           <label>Next event year <input name="year" inputmode="numeric" required></label>

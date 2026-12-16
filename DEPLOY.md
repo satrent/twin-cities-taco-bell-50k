@@ -86,6 +86,11 @@ Cost: about $7/month for the Starter server plus about $0.25/month for a 1 GB di
   you're ready. To go public, add `SEARCH_INDEXING` with the value `on` under the service's
   **Environment** settings and save. Render redeploys. To hide it again, delete the variable and save.
   It can take search engines days or weeks to notice either change.
+- **Taking payment (Julie):** in Stripe, create a Payment Link for the registration fee. Paste it
+  (`https://buy.stripe.com/…`) into Admin > Settings > **Stripe payment link**. Stripe sets the amount
+  charged, so if the fee changes, change it in both places. Each payment carries the runner's
+  confirmation code as its client reference ID; use it to find the runner and tick **Paid**. Links
+  with `/test_` in them are for testing and don't take real money, so swap in the live one before opening.
 - **Opening registration:** Admin > Settings > Registration > **Open**, once the date, capacity,
   fee, and deadlines are filled in.
 - **Backups:** Render snapshots the disk once a day and keeps each snapshot for 7 days. A restore

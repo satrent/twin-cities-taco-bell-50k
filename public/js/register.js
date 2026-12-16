@@ -8,6 +8,11 @@ function fillSelect(name, options) {
   options.forEach((option) => select.append(new Option(option, option)));
 }
 
+function showPayOnline(online) {
+  document.getElementById('pay-online').hidden = !online;
+  document.getElementById('pay-manual').hidden = online;
+}
+
 window.eventInfo
   .then((info) => {
     const spotsText = document.querySelector('[data-spots-text]');
@@ -31,6 +36,7 @@ window.eventInfo
     document.getElementById('waitlist-banner').hidden = info.status !== 'waitlist';
     // Waitlisted runners don't pay unless a spot opens.
     document.getElementById('payment').hidden = info.status === 'waitlist';
+    showPayOnline(info.payOnline);
     if (info.status === 'waitlist') submit.textContent = 'Join the waitlist';
     fillSelect('category', info.options.categories);
     fillSelect('shirt_size', info.options.shirtSizes);
@@ -80,6 +86,8 @@ form.addEventListener('submit', async (event) => {
     const data = await res.json();
     if (!res.ok) {
       const payment = document.getElementById('payment');
+      // The server wants the fee up front, even if the page loaded while a Stripe link was set.
+      if (data.errors?.payment_sent) showPayOnline(false);
       if (data.errors?.payment_sent && payment.hidden) {
         // The page loaded as waitlist-only, but a spot opened before they submitted. Show the
         // payment step so they can take it, instead of an error on a box they can't see.
@@ -99,7 +107,13 @@ form.addEventListener('submit', async (event) => {
 
     const onWaitlist = data.status === 'waitlist';
     let next;
-    if (!onWaitlist) {
+    if (data.payUrl) {
+      next = `One step left: pay your $${data.fee} fee on Stripe. Keep this code in case you need to reach us.`;
+      const pay = document.getElementById('done-pay');
+      pay.href = data.payUrl;
+      pay.textContent = `Pay $${data.fee} on Stripe`;
+      pay.hidden = false;
+    } else if (!onWaitlist) {
       next = `Thanks for sending your $${data.fee} fee. We'll confirm once it comes through. Keep this code in case you need to reach us.`;
     } else if (body.payment_sent) {
       // The page showed open spots, but the last one filled after they'd paid and before they submitted.
@@ -109,7 +123,7 @@ form.addEventListener('submit', async (event) => {
     }
     document.getElementById('done-title').textContent = onWaitlist
       ? `You're on the waitlist, ${data.firstName}!`
-      : `You're in, ${data.firstName}!`;
+      : data.payUrl ? `Your spot is saved, ${data.firstName}!` : `You're in, ${data.firstName}!`;
     document.getElementById('done-code').textContent = data.code;
     document.getElementById('done-next').textContent = next;
     form.hidden = true;

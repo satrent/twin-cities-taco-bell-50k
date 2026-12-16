@@ -92,6 +92,8 @@ function requireAdmin(req, res, next) {
 }
 
 // ---------- Validation helpers ----------
+const isStripeLink = (value) =>
+  URL.canParse(value) && new URL(value).origin === 'https://buy.stripe.com' && new URL(value).pathname !== '/';
 const clean = (value, max = 200) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const isPhone = (value) => (value.match(/\d/g) || []).length >= 10;
@@ -152,6 +154,8 @@ app.get('/api/public', (req, res) => {
     refundCutoff: s.refund_cutoff,
     packetPickup: s.packet_pickup,
     paymentInstructions: s.payment_instructions,
+    // The link itself is only given out after registering, so nobody pays without a spot.
+    payOnline: Boolean(s.payment_link),
     options: { shirtSizes: SHIRT_SIZES, shirtColors: SHIRT_COLORS, categories: CATEGORIES, finishTimes: FINISH_TIMES },
     ...publicStatus(s)
   });
@@ -217,7 +221,8 @@ app.post('/api/register', (req, res) => {
   for (const [name, message] of Object.entries(REQUIRED_CHECKS)) if (b[name] !== true) errors[name] = message;
   if (!reg.waiver_signature) errors.waiver_signature = 'Please type your full legal name to sign.';
   // Waitlisted runners don't pay unless a spot opens, so only open sign-ups confirm payment.
-  if (state === 'open' && b.payment_sent !== true) errors.payment_sent = 'Please send your registration fee first.';
+  // With a Stripe link, runners pay after this step instead.
+  if (state === 'open' && !settings.payment_link && b.payment_sent !== true) errors.payment_sent = 'Please send your registration fee first.';
   if (Object.keys(errors).length) return res.status(400).json({ error: 'Please fix the highlighted fields.', errors });
 
   const now = new Date().toISOString();
@@ -247,9 +252,18 @@ app.post('/api/register', (req, res) => {
     throw err;
   }
   markDataChanged();
+  let payUrl = null;
+  // Skip the link if they say they already paid (the page loaded before the link was added).
+  if (settings.payment_link && status === 'registered' && b.payment_sent !== true) {
+    const url = new URL(settings.payment_link);
+    // Stripe stores this with the payment, so organizers can match it to the runner.
+    url.searchParams.set('client_reference_id', code);
+    payUrl = url.href;
+  }
   res.status(201).json({
     code,
     status,
+    payUrl,
     firstName: reg.first_name,
     fee: Number(settings.fee)
   });
@@ -463,6 +477,9 @@ admin.put('/settings', (req, res) => {
   if ('fee' in next && !/^\d{1,5}$/.test(next.fee)) return res.status(400).json({ error: 'Fee must be a whole dollar amount.' });
   if ('registration_mode' in next && !['soon', 'open', 'closed'].includes(next.registration_mode)) {
     return res.status(400).json({ error: 'Registration must be coming soon, open, or closed.' });
+  }
+  if (next.payment_link && !isStripeLink(next.payment_link)) {
+    return res.status(400).json({ error: 'The Stripe payment link must start with https://buy.stripe.com/' });
   }
   saveSettings(next);
   res.json(getSettings());
