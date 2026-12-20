@@ -198,7 +198,7 @@ function renderRunners() {
       el('td', {}, el('input', {
         class: 'bib',
         value: r.bib,
-        placeholder: r.bib_request ? `Wants ${r.bib_request}` : '',
+        placeholder: r.bib_request,
         'aria-label': `Bib for ${r.first_name} ${r.last_name}`,
         onchange: (e) => saveRunner(r.id, { bib: e.target.value })
       })),
