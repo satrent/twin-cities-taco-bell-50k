@@ -28,7 +28,7 @@ async function api(path, options = {}) {
 }
 
 const $ = (id) => document.getElementById(id);
-const TABS = ['dashboard', 'runners', 'notify', 'settings', 'data'];
+const TABS = ['dashboard', 'runners', 'waitlist', 'notify', 'settings', 'data'];
 const money = (n) => `$${n.toLocaleString('en-US')}`;
 const shortDate = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const fullDate = (iso) => new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
@@ -53,7 +53,7 @@ async function showTab(tab) {
   });
   if (location.hash.slice(1) !== tab) history.replaceState(null, '', `#${tab}`);
   try {
-    await { dashboard: loadDashboard, runners: loadRunners, notify: loadNotify, settings: loadSettings, data: loadDataTools }[tab]();
+    await { dashboard: loadDashboard, runners: loadRunners, waitlist: loadWaitlist, notify: loadNotify, settings: loadSettings, data: loadDataTools }[tab]();
   } catch (err) {
     if (!(err instanceof AuthError)) toast(err.message);
   }
@@ -114,7 +114,7 @@ async function loadDashboard() {
     el('div', { class: 'tiles' },
       tile('Collected', money(s.revenue), `${s.paid} paid`),
       tile('Outstanding', money(s.outstanding), s.unpaid ? runnersLink('unpaid', `See ${s.unpaid} unpaid`) : 'Everyone has paid'),
-      tile('Waitlist', String(s.waitlist), s.waitlist ? runnersLink('waitlist', 'See waitlist') : null),
+      tile('Waitlist', String(s.waitlist), el('button', { type: 'button', class: 'link', onclick: () => showTab('waitlist') }, 'See waitlist')),
       tile('Packets picked up', `${s.packets} / ${s.registered}`, s.registered > s.packets ? runnersLink('nopacket', 'See who is left') : null),
       tile('Finishers', String(s.finishers)),
       tile('Notify list', String(s.notifyCount))),
@@ -137,11 +137,9 @@ function visibleRunners() {
   const q = $('search').value.trim().toLowerCase();
   return runners.filter((r) => {
     const match = {
-      active: r.status !== 'cancelled',
       registered: r.status === 'registered',
       unpaid: r.status === 'registered' && !r.paid,
       nopacket: r.status === 'registered' && !r.packet_picked_up,
-      waitlist: r.status === 'waitlist',
       cancelled: r.status === 'cancelled',
       all: true
     }[filter];
@@ -173,7 +171,7 @@ function statusSelect(r, onChange) {
       renderRunners();
     }
   });
-  [['registered', 'Registered'], ['waitlist', 'Waitlist'], ['cancelled', 'Cancelled']].forEach(([value, label]) =>
+  [['registered', 'Registered'], ['cancelled', 'Cancelled']].forEach(([value, label]) =>
     select.append(new Option(label, value, false, value === r.status)));
   return select;
 }
@@ -268,6 +266,80 @@ async function copyEmails(emails) {
   }
 }
 
+// ---------- Waitlist ----------
+let waitlistRows = [];
+const inviteLink = (token) => `${location.origin}/register?invite=${encodeURIComponent(token)}`;
+
+async function loadWaitlist() {
+  const [rows, settings] = await Promise.all([api('/waitlist'), api('/settings')]);
+  waitlistRows = rows;
+  $('waitlist-heading').textContent = `${settings.year} waitlist`;
+  const waiting = rows.filter((w) => !w.registered).length;
+  $('waitlist-count').textContent = `${waiting} ${waiting === 1 ? 'person' : 'people'} waiting`;
+  const body = document.querySelector('#waitlist-table tbody');
+  body.replaceChildren(...rows.map((w, i) => {
+    const name = `${w.first_name} ${w.last_name}`;
+    const button = (text, onclick, label) =>
+      el('button', { type: 'button', class: 'btn btn-small', textContent: text, 'aria-label': `${label} for ${name}`, onclick });
+    let status;
+    let actions;
+    if (w.registered) {
+      status = el('span', { class: 'pill pill-done' }, 'Registered');
+      actions = [];
+    } else if (w.invite_token) {
+      status = el('div', {},
+        el('span', { class: 'pill pill-invited' }, `Invited ${shortDate(w.invited_at)}`),
+        el('input', { class: 'invite-link', readOnly: true, value: inviteLink(w.invite_token), 'aria-label': `Invite link for ${name}`, onfocus: (e) => e.target.select() }));
+      actions = [button('Copy link', () => copyInvite(w), 'Copy invite link'), button('Revoke', () => revokeInvite(w), 'Revoke invite')];
+    } else {
+      status = el('span', { class: 'pill' }, 'Waiting');
+      actions = [button('Invite', () => invite(w), 'Invite')];
+    }
+    return el('tr', {},
+      el('td', {}, String(i + 1)),
+      el('td', {}, el('strong', {}, name), el('div', { class: 'sub' }, w.email)),
+      el('td', { class: 'nowrap' }, shortDate(w.created_at)),
+      el('td', {}, status),
+      el('td', { class: 'actions' }, ...actions, button('Remove', () => removeWaitlist(w), 'Remove')));
+  }));
+  if (!rows.length) body.append(el('tr', {}, el('td', { colSpan: 5, class: 'empty' }, 'Nobody is on the waitlist.')));
+}
+
+async function waitlistAction(work) {
+  try {
+    await work();
+  } catch (err) {
+    if (!(err instanceof AuthError)) toast(err.message);
+  }
+  await loadWaitlist().catch(() => {});
+}
+
+async function copyInvite(entry) {
+  try {
+    await navigator.clipboard.writeText(inviteLink(entry.invite_token));
+    toast(`Copied ${entry.first_name}'s link. Paste it into an email to ${entry.email}.`);
+  } catch {
+    toast("Couldn't copy. Select the link and copy it yourself.");
+  }
+}
+
+const invite = (entry) => waitlistAction(async () => {
+  const { invite_token } = await api(`/waitlist/${entry.id}/invite`, { method: 'POST' });
+  await copyInvite({ ...entry, invite_token });
+});
+
+const revokeInvite = (entry) => waitlistAction(async () => {
+  if (!confirm(`Revoke ${entry.first_name}'s invite? Their link will stop working. They stay on the waitlist.`)) return;
+  await api(`/waitlist/${entry.id}/invite`, { method: 'DELETE' });
+  toast(`Revoked ${entry.first_name}'s invite.`);
+});
+
+const removeWaitlist = (entry) => waitlistAction(async () => {
+  if (!confirm(`Remove ${entry.email} from the waitlist?`)) return;
+  await api(`/waitlist/${entry.id}`, { method: 'DELETE' });
+  toast(`Removed ${entry.email}.`);
+});
+
 // ---------- Notify list ----------
 let notifyRows = [];
 async function loadNotify() {
@@ -275,7 +347,25 @@ async function loadNotify() {
   $('notify-count').textContent = `${notifyRows.length} ${notifyRows.length === 1 ? 'person' : 'people'} waiting to hear from you`;
   const body = document.querySelector('#notify-table tbody');
   body.replaceChildren(...notifyRows.map((n) =>
-    el('tr', {}, el('td', {}, n.name || '—'), el('td', {}, n.email), el('td', { class: 'nowrap' }, shortDate(n.created_at)))));
+    el('tr', {}, el('td', {}, n.name || '—'), el('td', {}, n.email), el('td', { class: 'nowrap' }, shortDate(n.created_at)),
+      el('td', {}, el('button', {
+        type: 'button',
+        class: 'btn btn-small',
+        textContent: 'Remove',
+        'aria-label': `Remove ${n.email}`,
+        onclick: () => removeNotify(n)
+      })))));
+}
+
+async function removeNotify(entry) {
+  if (!confirm(`Remove ${entry.email} from the notify list? They won't hear about future runs.`)) return;
+  try {
+    await api(`/notify/${entry.id}`, { method: 'DELETE' });
+    toast(`Removed ${entry.email}.`);
+    await loadNotify();
+  } catch (err) {
+    if (!(err instanceof AuthError)) toast(err.message);
+  }
 }
 
 // ---------- Settings ----------
@@ -306,13 +396,12 @@ async function loadDataTools() {
   const s = dataStatus;
   const runners = `${s.runners} ${s.runners === 1 ? 'runner' : 'runners'}`;
   $('backup-status').textContent = s.lastBackupAt
-    ? `Last backup: ${fullDate(s.lastBackupAt)}. ${s.backupCurrent ? 'Nothing has changed since then.' : 'Runner or notify-list data has changed since then.'}`
+    ? `Last backup: ${fullDate(s.lastBackupAt)}. ${s.backupCurrent ? 'Nothing has changed since then.' : 'Runner, waitlist, or notify-list data has changed since then.'}`
     : 'No backup has been downloaded yet.';
-  $('notify-total').textContent = String(s.notify);
   const status = $('new-year-status');
   status.className = `data-status ${s.backupCurrent ? 'ok' : 'warn'}`;
   status.textContent = s.backupCurrent
-    ? `Your backup is up to date. ${runners} will be deleted.`
+    ? `Your backup is up to date. ${runners} and ${s.waitlist} waitlist ${s.waitlist === 1 ? 'entry' : 'entries'} will be deleted.`
     : `Download a backup first (step 1). It has to be newer than the latest change. ${runners} on file.`;
   const year = $('new-year').elements.year;
   if (!year.value) year.value = String(s.year + 1);
@@ -338,12 +427,11 @@ $('new-year').addEventListener('submit', async (event) => {
       method: 'POST',
       body: JSON.stringify({
         year: form.elements.year.value.trim(),
-        confirm: form.elements.confirm.value.trim(),
-        clear_notify: form.elements.clear_notify.checked
+        confirm: form.elements.confirm.value.trim()
       })
     });
     form.reset();
-    toast(`Deleted ${result.removedRunners} runners${result.removedNotify ? ` and ${result.removedNotify} notify-list entries` : ''}. The site is set up for ${result.year}.`);
+    toast(`Deleted ${result.removedRunners} runners and ${result.removedWaitlist} waitlist entries. The site is set up for ${result.year}.`);
     await loadDataTools();
   } catch (err) {
     if (err instanceof AuthError) return;
@@ -358,6 +446,7 @@ document.querySelectorAll('#admin-nav [data-tab]').forEach((b) => b.addEventList
 $('search').addEventListener('input', renderRunners);
 $('filter').addEventListener('change', renderRunners);
 $('copy-emails').addEventListener('click', () => copyEmails(visibleRunners().map((r) => r.email)));
+$('copy-waitlist').addEventListener('click', () => copyEmails(waitlistRows.filter((w) => !w.registered).map((w) => w.email)));
 $('copy-notify').addEventListener('click', () => copyEmails(notifyRows.map((n) => n.email)));
 
 $('login').addEventListener('submit', async (event) => {

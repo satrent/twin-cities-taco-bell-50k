@@ -57,8 +57,8 @@ const form = (email, extra = {}) => ({
   ...Object.fromEntries(checks.map((name) => [name, true])), ...extra
 });
 const register = (email, extra) => send('POST', '/register', form(email, extra));
-async function checkout(email) {
-  const { checkoutUrl } = await json(register(email));
+async function checkout(email, extra) {
+  const { checkoutUrl } = await json(register(email, extra));
   return stripe.sessions.get(checkoutUrl.split('/').pop());
 }
 
@@ -71,6 +71,9 @@ function notify(type, object, { secret = WEBHOOK_SECRET, at = Date.now() } = {})
   });
 }
 const completed = (session) => notify('checkout.session.completed', session);
+
+const joinWaitlist = (email) => send('POST', '/waitlist', { first_name: 'Wait', last_name: 'Ing', email });
+const waitlist = () => json(send('GET', '/admin/waitlist'));
 
 before(async () => {
   stripe = await startFakeStripe(STRIPE_PORT);
@@ -85,8 +88,8 @@ before(async () => {
 });
 
 beforeEach(async () => {
-  db.exec('DELETE FROM registrations; DELETE FROM checkouts');
-  await settings({ registration_mode: 'open', capacity: '100', fee: '85' });
+  db.exec('DELETE FROM registrations; DELETE FROM checkouts; DELETE FROM waitlist');
+  await settings({ registration_mode: 'open', capacity: '100', fee: '85', race_date: 'May 22, 2099' });
 });
 
 after(() => {
@@ -179,7 +182,7 @@ test('two people cannot hold the last spot', async () => {
   await settings({ capacity: '1' });
   const results = await Promise.all(['a', 'b'].map((n) => json(register(`${n}@example.com`))));
   assert.equal(results.filter((r) => r.checkoutUrl).length, 1);
-  assert.equal(results.filter((r) => r.status === 'waitlist').length, 1);
+  assert.equal(results.filter((r) => r.soldOut).length, 1);
 });
 
 test('a hold runs out, but a late payment still counts', async () => {
@@ -192,18 +195,70 @@ test('a hold runs out, but a late payment still counts', async () => {
   assert.deepEqual((await runners()).map((r) => r.status), ['registered', 'registered']);
 });
 
-test('waitlisted runners do not pay, and can sign up when a spot opens', async () => {
+test('when full, people join the waitlist with just a name and email', async () => {
   await settings({ capacity: '0' });
-  assert.equal((await json(register('a@example.com', { joining_waitlist: true }))).status, 'waitlist');
-  assert.equal((await register('a@example.com')).status, 409);
+  const full = await json(send('GET', '/public'));
+  assert.equal(full.status, 'waitlist');
+  assert.equal(full.waitlistOpen, true);
+  assert.equal((await json(register('a@example.com'))).soldOut, true);
+  assert.equal((await joinWaitlist('A@example.com')).status, 200);
+  assert.equal((await joinWaitlist('a@example.com')).status, 200); // already on it
+  assert.deepEqual((await waitlist()).map((w) => w.email), ['a@example.com']);
+  assert.equal((await runners()).length, 0);
+
   await settings({ capacity: '1' });
-  const [waiting] = await runners();
-  assert.equal((await json(register('b@example.com', { joining_waitlist: true }))).spotOpened, true);
-  await completed(stripe.pay((await checkout('a@example.com')).id));
-  const all = await runners();
-  assert.equal(all.length, 1);
-  assert.equal(all[0].status, 'registered');
-  assert.match(all[0].admin_notes, new RegExp(waiting.code));
+  assert.equal((await json(joinWaitlist('b@example.com'))).spotOpened, true);
+});
+
+test('when closed, the waitlist stays open until race day passes', async () => {
+  await settings({ registration_mode: 'closed' });
+  assert.equal((await json(send('GET', '/public'))).waitlistOpen, true);
+  assert.equal((await joinWaitlist('a@example.com')).status, 200);
+  assert.equal((await register('b@example.com')).status, 409);
+
+  await settings({ race_date: 'Saturday, May 22, 2021' });
+  assert.equal((await json(send('GET', '/public'))).waitlistOpen, false);
+  assert.equal((await joinWaitlist('b@example.com')).status, 409);
+  assert.equal((await send('POST', '/notify', { first_name: 'B', last_name: 'C', email: 'b@example.com' })).status, 200);
+
+  await settings({ registration_mode: 'soon', race_date: 'Date coming soon' });
+  assert.equal((await joinWaitlist('c@example.com')).status, 409);
+});
+
+test('a waitlist invite lets just that person register while closed', async () => {
+  await settings({ registration_mode: 'closed', capacity: '0' });
+  await joinWaitlist('a@example.com');
+  const [entry] = await waitlist();
+  const { invite_token: token } = await json(send('POST', `/admin/waitlist/${entry.id}/invite`));
+  assert.equal((await json(send('POST', `/admin/waitlist/${entry.id}/invite`))).invite_token, token); // same link again
+
+  assert.equal((await json(send('GET', `/invite/${token}`))).email, 'a@example.com');
+  assert.equal((await send('GET', '/invite/nope')).status, 404);
+  assert.equal((await register('b@example.com', { invite: token })).status, 400); // someone else's email
+  assert.equal((await register('b@example.com', { invite: 'nope' })).status, 409);
+  assert.equal((await register('b@example.com')).status, 409);
+
+  const session = await checkout('a@example.com', { invite: token });
+  assert.match(stripe.sessions.get(session.id).params.cancel_url, new RegExp(`invite=${token}`));
+  await completed(stripe.pay(session.id));
+  const [runner] = await runners();
+  assert.equal(runner.email, 'a@example.com');
+  assert.match(runner.admin_notes, /waitlist invite/);
+  assert.equal((await waitlist())[0].registered, 1);
+  assert.equal((await send('GET', `/invite/${token}`)).status, 404); // used up
+  assert.equal((await send('POST', `/admin/waitlist/${entry.id}/invite`)).status, 409);
+});
+
+test('a revoked invite stops working', async () => {
+  await settings({ registration_mode: 'closed' });
+  await joinWaitlist('a@example.com');
+  const [entry] = await waitlist();
+  const { invite_token: token } = await json(send('POST', `/admin/waitlist/${entry.id}/invite`));
+  assert.equal((await send('DELETE', `/admin/waitlist/${entry.id}/invite`)).status, 200);
+  assert.equal((await send('GET', `/invite/${token}`)).status, 404);
+  assert.equal((await register('a@example.com', { invite: token })).status, 409);
+  assert.equal((await send('DELETE', `/admin/waitlist/${entry.id}`)).status, 200);
+  assert.equal((await waitlist()).length, 0);
 });
 
 test('if Stripe is down, nothing is saved or held', async () => {
@@ -217,4 +272,25 @@ test('an expired notification clears the hold', async () => {
   const session = await checkout('a@example.com');
   await notify('checkout.session.expired', session);
   assert.equal(await spotsLeft(), 100);
+});
+
+test('an organizer can remove someone from the notify list', async () => {
+  const signup = { first_name: 'Note', last_name: 'Taker', email: 'notify@example.com' };
+  assert.equal((await send('POST', '/notify', signup)).status, 200);
+  const entry = (await json(send('GET', '/admin/notify'))).find((n) => n.email === 'notify@example.com');
+  assert.equal((await send('DELETE', `/admin/notify/${entry.id}`)).status, 200);
+  assert.equal((await json(send('GET', '/admin/notify'))).some((n) => n.id === entry.id), false);
+  assert.equal((await send('DELETE', `/admin/notify/${entry.id}`)).status, 404);
+});
+
+test('starting a new year clears runners and the waitlist but keeps the notify list', async () => {
+  await completed(stripe.pay((await checkout('a@example.com')).id));
+  await settings({ registration_mode: 'closed' });
+  await joinWaitlist('b@example.com');
+  await send('POST', '/notify', { first_name: 'C', last_name: 'D', email: 'keep@example.com' });
+  await (await send('GET', '/admin/backup')).arrayBuffer();
+  const result = await json(send('POST', '/admin/new-year', { year: '2099', confirm: 'DELETE' }));
+  assert.equal(result.removedRunners, 1);
+  assert.equal(result.removedWaitlist, 1);
+  assert.ok((await json(send('GET', '/admin/notify'))).some((n) => n.email === 'keep@example.com'));
 });

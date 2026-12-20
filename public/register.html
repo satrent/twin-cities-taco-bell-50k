@@ -31,11 +31,9 @@
       <p><span data-bind="raceDate">Date coming soon</span> · $<span data-bind="fee">85</span> · <span data-spots-text></span></p>
     </div>
 
-    <p class="banner" id="waitlist-banner" hidden><strong>We're at capacity.</strong> You can still sign up below and you'll join the waitlist. You won't be asked to pay unless a spot opens.</p>
-
     <p class="banner" id="notice" role="status" hidden></p>
 
-    <!-- Open or waitlist -->
+    <!-- Open, or anyone with a waitlist invite -->
     <form id="register" novalidate hidden>
       <p class="banner"><strong>Before you sign up,</strong> please read <a href="/#rules">the run rules</a> and <a href="/#faq">FAQs</a>.</p>
 
@@ -145,9 +143,27 @@
       <p><a class="btn" href="/">Back to event info</a></p>
     </section>
 
-    <!-- Closed -->
-    <section id="closed" hidden>
-      <div class="banner"><strong id="closed-title">Registration isn't open right now.</strong> <span id="closed-text">Leave your name and email and we'll tell you when it opens (if we dare to do this again).</span></div>
+    <!-- Full, or closed until race day -->
+    <section id="waitlist" class="signup" hidden>
+      <div class="banner"><strong id="waitlist-title"></strong> <span id="waitlist-text"></span></div>
+      <form id="waitlist-form" novalidate>
+        <fieldset>
+          <div class="grid">
+            <label>First name <input name="first_name" autocomplete="given-name" required></label>
+            <label>Last name <input name="last_name" autocomplete="family-name" required></label>
+            <label class="wide">Email <input name="email" type="email" autocomplete="email" required></label>
+          </div>
+        </fieldset>
+        <label class="hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>
+        <p class="form-error" id="waitlist-error" role="alert" hidden></p>
+        <button class="btn btn-primary" type="submit">Join the waitlist</button>
+      </form>
+      <p class="done-note" id="waitlist-done" role="status" hidden></p>
+    </section>
+
+    <!-- Coming soon, or closed -->
+    <section id="get-notified" class="signup" hidden>
+      <div class="banner"><strong id="notify-title">Registration isn't open right now.</strong> <span id="notify-text">Leave your name and email and we'll tell you when it opens (if we dare to do this again).</span></div>
       <form id="notify" novalidate>
         <fieldset>
           <div class="grid">

@@ -37,7 +37,7 @@ for (let i = 0; i < COUNT; i++) {
   const f = first[i % first.length];
   const l = last[i % last.length];
   const created = new Date(Date.now() - Math.random() * 21 * 86400000).toISOString();
-  const status = i < 62 ? 'registered' : i < 66 ? 'waitlist' : 'cancelled';
+  const status = i < 62 ? 'registered' : 'cancelled';
   const paid = status === 'registered' && Math.random() < 0.8 ? 1 : 0;
   const [city, state, zip] = pick(towns);
   insert.run(
@@ -51,6 +51,12 @@ for (let i = 0; i < COUNT; i++) {
     `${pick(first)} ${l}`, phone(), `${f} ${l}`, created, status === 'registered' ? 1 : 0, status, paid,
     paid && Math.random() < 0.15 ? 1 : 0, status === 'registered' ? String(i + 1) : '', created
   );
+}
+
+const waitlist = db.prepare('INSERT OR IGNORE INTO waitlist (year, first_name, last_name, email, created_at) VALUES (?, ?, ?, ?, ?)');
+for (let i = 0; i < 6; i++) {
+  const [f, l] = [pick(first), pick(last)];
+  waitlist.run(year, f, l, `waiting.${i}@example.com`, new Date(Date.now() - (6 - i) * 86400000).toISOString());
 }
 
 const notify = db.prepare('INSERT OR IGNORE INTO notify_list (name, first_name, last_name, email, created_at) VALUES (?, ?, ?, ?, ?)');

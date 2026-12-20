@@ -70,7 +70,7 @@ export function completeCheckout(session) {
       markDataChanged();
     } else {
       if (existing) {
-        // They were waitlisted or had cancelled, and have now signed up and paid.
+        // They had cancelled, and have now signed up and paid.
         const was = `Replaced an earlier ${existing.status} entry (${existing.code}${existing.stripe_payment ? `, ${existing.stripe_payment}` : ''}).`;
         row.admin_notes = [existing.admin_notes, was].filter(Boolean).join('\n');
         db.prepare('DELETE FROM registrations WHERE id = ?').run(existing.id);
@@ -120,7 +120,7 @@ export function forgetExpired(sessionId) {
 }
 
 /** Holds a spot and returns the Stripe page to pay on. The caller checks that a spot is free first. */
-export async function startCheckout({ code, year, data, feeDollars, baseUrl }) {
+export async function startCheckout({ code, year, data, feeDollars, baseUrl, invite = '' }) {
   const now = Date.now();
   const { lastInsertRowid: id } = db
     .prepare('INSERT INTO checkouts (code, year, email, data, created_at, hold_until) VALUES (?, ?, ?, ?, ?, ?)')
@@ -129,7 +129,8 @@ export async function startCheckout({ code, year, data, feeDollars, baseUrl }) {
     const session = await createSession({
       code, email: data.email, year, feeDollars, expiresAt: now + SESSION_MS,
       successUrl: `${baseUrl}/register?session_id={CHECKOUT_SESSION_ID}`,
-      cancelUrl: `${baseUrl}/register?cancelled=${code}`
+      // Someone with a waitlist invite needs it again to come back to the form.
+      cancelUrl: `${baseUrl}/register?cancelled=${code}${invite ? `&invite=${encodeURIComponent(invite)}` : ''}`
     });
     db.prepare('UPDATE checkouts SET session_id = ? WHERE id = ?').run(session.id, id);
     return session.url;

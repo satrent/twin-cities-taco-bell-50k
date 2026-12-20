@@ -125,7 +125,7 @@ won't open, Render's log says why, such as a permission the key is missing.
   Admin > **Backups & new year** > **Download backup**. It's a complete copy of the database, so
   store it somewhere private.
 - **After the run:** in Admin > **Backups & new year**, download a backup, then use
-  **Start a new year**. It deletes every runner (the notify list is kept unless you choose otherwise),
+  **Start a new year**. It deletes every runner and the waitlist (the notify list is kept),
   sets the new event year, switches registration to Coming soon, and resets the dates to
   "To be announced." It refuses to run unless a backup has been downloaded since the last change.
 - **Changing the admin password (Julie):** edit `ADMIN_PASSWORD` under the service's Environment
