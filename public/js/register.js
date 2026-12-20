@@ -8,11 +8,12 @@ function fillSelect(name, options) {
   options.forEach((option) => select.append(new Option(option, option)));
 }
 
-let joiningWaitlist = false;
 const notice = document.getElementById('notice');
 const params = new URLSearchParams(location.search);
 const sessionId = params.get('session_id'); // back from Stripe after paying
 const cancelled = params.get('cancelled'); // back from Stripe without paying
+const invite = params.get('invite'); // a private link from the waitlist
+let eventInfo = null;
 
 // Keeps answers while the runner is on Stripe, in case they come back without paying. Only in this
 // tab, and not the agreements or signature, which should be given fresh each time.
@@ -39,18 +40,15 @@ function showNotice(text) {
   notice.hidden = false;
 }
 
-function showDone({ code, status, firstName }, next) {
+function showDone({ code, firstName }, next) {
   clearDraft();
-  document.getElementById('done-title').textContent = status === 'waitlist'
-    ? `You're on the waitlist, ${firstName}!`
-    : `You're in, ${firstName}!`;
+  document.getElementById('done-title').textContent = `You're in, ${firstName}!`;
   document.getElementById('done-code').textContent = code;
   document.getElementById('done-next').textContent =
     `${next} Save this code. If you have a question about your registration, include it when you contact us.`;
-  document.querySelector('[data-spots-text]').textContent = status === 'waitlist' ? 'Waitlisted' : 'Registered';
+  document.querySelector('[data-spots-text]').textContent = 'Registered';
   form.hidden = true;
   notice.hidden = true;
-  document.getElementById('waitlist-banner').hidden = true;
   const done = document.getElementById('done');
   done.hidden = false;
   done.focus();
@@ -76,7 +74,7 @@ async function confirmPayment() {
 }
 
 async function cancelCheckout() {
-  history.replaceState(null, '', '/register');
+  history.replaceState(null, '', invite ? `/register?invite=${encodeURIComponent(invite)}` : '/register');
   try {
     const res = await fetch('/api/checkout/cancel', {
       method: 'POST',
@@ -84,45 +82,75 @@ async function cancelCheckout() {
       body: JSON.stringify({ code: cancelled })
     });
     const result = await res.json();
-    if (result.state === 'paid') return showPaid(result);
+    if (result.state === 'paid') {
+      showPaid(result);
+      return true;
+    }
   } catch {}
-  // Load the event details again, since their spot was just freed.
-  await showForm(fetch('/api/public').then((res) => (res.ok ? res.json() : Promise.reject(res))));
-  if (form.hidden) return;
-  restoreDraft();
-  showNotice("You haven't paid, so you're not registered yet. Your answers are still here. Please review the agreements and sign again to continue.");
+  return false;
 }
 
-const showForm = (eventInfo) => eventInfo
+function setTitle(text) {
+  document.getElementById('page-title').textContent = text;
+  document.title = `${text} | Twin Cities Taco Bell 50k`;
+}
+
+function showWaitlist(info, message) {
+  document.getElementById('waitlist-title').textContent = message
+    || (info.status === 'closed' ? `Registration for the ${info.year} run is closed.` : "We're at capacity.");
+  document.getElementById('waitlist-text').textContent =
+    "Spots sometimes open up. Join the waitlist, and if one does, we'll email you a private link to register.";
+  document.getElementById('waitlist').hidden = false;
+}
+
+function showNotify(info) {
+  if (info.status === 'soon') {
+    document.getElementById('notify-title').textContent = 'Registration opens soon!';
+    document.getElementById('notify-text').textContent = "Leave your name and email and we'll let you know the moment it opens.";
+  } else {
+    document.getElementById('notify-title').textContent = "Want to hear about next year's run?";
+    document.getElementById('notify-text').textContent =
+      "Leave your name and email and we'll tell you when registration opens (if we dare to do this again).";
+  }
+  document.getElementById('get-notified').hidden = false;
+}
+
+function showRegistration(info, invited) {
+  fillSelect('category', info.options.categories);
+  fillSelect('shirt_size', info.options.shirtSizes);
+  fillSelect('shirt_color', info.options.shirtColors);
+  fillSelect('finish_estimate', info.options.finishTimes);
+  if (invited) {
+    form.elements.first_name.value = invited.firstName;
+    form.elements.last_name.value = invited.lastName;
+    for (const name of ['email', 'email_confirm']) {
+      form.elements[name].value = invited.email;
+      form.elements[name].readOnly = true;
+    }
+    showNotice(`Good news, ${invited.firstName}: a spot opened up and it's yours. Finish signing up and pay to take it.`);
+  }
+  form.hidden = false;
+}
+
+// Which forms to show: registration, this year's waitlist, and/or the notify list.
+const showPage = (infoPromise, invited) => infoPromise
   .then((info) => {
+    eventInfo = info;
     const spotsText = document.querySelector('[data-spots-text]');
-    if (info.status === 'soon' || info.status === 'closed') {
-      document.getElementById('page-title').textContent = 'Get notified';
-      document.title = 'Get notified | Twin Cities Taco Bell 50k';
+    if (invited) {
+      spotsText.textContent = 'Invited from the waitlist';
+      return showRegistration(info, invited);
     }
-    if (info.status === 'soon') {
-      spotsText.textContent = 'Registration opens soon';
-      document.getElementById('closed-title').textContent = 'Registration opens soon!';
-      document.getElementById('closed-text').textContent = "Leave your name and email and we'll let you know the moment it opens.";
-      document.getElementById('closed').hidden = false;
-      return;
+    if (info.status === 'open') {
+      spotsText.textContent = `${info.spotsLeft} spots left`;
+      return showRegistration(info);
     }
-    if (info.status === 'closed') {
-      spotsText.textContent = 'Registration closed';
-      document.getElementById('closed').hidden = false;
-      return;
-    }
-    spotsText.textContent = info.status === 'waitlist' ? 'Waitlist only' : `${info.spotsLeft} spots left`;
-    document.getElementById('waitlist-banner').hidden = info.status !== 'waitlist';
-    // Waitlisted runners don't pay unless a spot opens.
-    document.getElementById('payment').hidden = info.status === 'waitlist';
-    joiningWaitlist = info.status === 'waitlist';
-    if (joiningWaitlist) submit.textContent = 'Join the waitlist';
-    fillSelect('category', info.options.categories);
-    fillSelect('shirt_size', info.options.shirtSizes);
-    fillSelect('shirt_color', info.options.shirtColors);
-    fillSelect('finish_estimate', info.options.finishTimes);
-    form.hidden = false;
+    spotsText.textContent = { soon: 'Registration opens soon', waitlist: 'Waitlist only', closed: 'Registration closed' }[info.status];
+    setTitle(info.waitlistOpen ? 'Join the waitlist' : 'Get notified');
+    if (info.waitlistOpen) showWaitlist(info);
+    if (!info.waitlistOpen || info.status === 'closed') showNotify(info);
+    // The sections appear after the page loads, so the browser can't jump to #waitlist on its own.
+    if (location.hash) document.querySelector(location.hash)?.scrollIntoView({ behavior: 'instant' });
   })
   .catch(() => {
     document.querySelector('.form-head').insertAdjacentHTML(
@@ -131,15 +159,34 @@ const showForm = (eventInfo) => eventInfo
     );
   });
 
-if (sessionId) confirmPayment();
-else if (cancelled) cancelCheckout();
-else showForm(window.eventInfo);
+async function loadInvite() {
+  const res = await fetch(`/api/invite/${encodeURIComponent(invite)}`).catch(() => null);
+  if (res?.ok) return res.json();
+  showNotice(res?.status === 404
+    ? "That waitlist link doesn't work anymore. It may have been used already. If you think that's a mistake, reply to the email it came in."
+    : "We couldn't check your waitlist link. Please refresh the page to try again.");
+  return null;
+}
+
+async function start() {
+  if (sessionId) return confirmPayment();
+  if (cancelled && await cancelCheckout()) return;
+  const invited = invite ? await loadInvite() : null;
+  if (invite && !invited) return;
+  // After backing out of Stripe, load the event details again, since their spot was just freed.
+  await showPage(cancelled ? fetch('/api/public').then((res) => (res.ok ? res.json() : Promise.reject(res))) : window.eventInfo, invited);
+  if (cancelled && !form.hidden) {
+    restoreDraft();
+    showNotice("You haven't paid, so you're not registered yet. Your answers are still here. Please review the agreements and sign again to continue.");
+  }
+}
+start();
 
 // The browser's Back button can bring the page back exactly as it was left.
 window.addEventListener('pageshow', (event) => {
   if (!event.persisted) return;
   submit.disabled = false;
-  submit.textContent = joiningWaitlist ? 'Join the waitlist' : 'Continue to payment';
+  submit.textContent = 'Continue to payment';
 });
 
 function clearErrors() {
@@ -164,12 +211,12 @@ form.addEventListener('submit', async (event) => {
 
   const body = Object.fromEntries(new FormData(form));
   form.querySelectorAll('input[type=checkbox]').forEach((box) => { body[box.name] = box.checked; });
-  body.joining_waitlist = joiningWaitlist;
+  if (invite) body.invite = invite;
 
-  let label = submit.textContent;
+  const label = submit.textContent;
   let leaving = false;
   submit.disabled = true;
-  submit.textContent = joiningWaitlist ? 'Saving...' : 'Opening payment...';
+  submit.textContent = 'Opening payment...';
   try {
     const res = await fetch('/api/register', {
       method: 'POST',
@@ -178,14 +225,15 @@ form.addEventListener('submit', async (event) => {
     });
     const data = await res.json();
     if (!res.ok) {
-      if (data.spotOpened) {
-        // The page loaded as waitlist-only. Ask again, now that signing up means paying.
-        joiningWaitlist = false;
-        document.getElementById('payment').hidden = false;
-        document.getElementById('waitlist-banner').hidden = true;
-        document.querySelector('[data-spots-text]').textContent = 'A spot just opened';
-        label = 'Continue to payment';
-        data.error = 'Good news: a spot just opened up! To take it, continue to payment.';
+      if (data.soldOut && eventInfo) {
+        // The last spot went while they were filling in the form. Offer the waitlist with their name filled in.
+        const waitlistForm = document.getElementById('waitlist-form');
+        for (const name of ['first_name', 'last_name', 'email']) waitlistForm.elements[name].value = body[name] || '';
+        form.hidden = true;
+        document.querySelector('[data-spots-text]').textContent = 'Waitlist only';
+        showWaitlist(eventInfo, data.error);
+        window.scrollTo(0, 0);
+        return;
       }
       Object.entries(data.errors || {}).forEach(([name, message]) => showFieldError(name, message));
       formError.textContent = data.error;
@@ -201,9 +249,7 @@ form.addEventListener('submit', async (event) => {
       location.href = data.checkoutUrl;
       return;
     }
-    showDone(data, joiningWaitlist
-      ? "We'll reach out if a spot opens. You don't need to pay anything."
-      : "The last spot was taken while you were signing up, so you're on the waitlist instead. You haven't been charged. We'll reach out if a spot opens.");
+    showDone(data, "You're registered.");
   } catch {
     formError.textContent = "We couldn't reach the server. Your info is still here, so please try again.";
     formError.hidden = false;
@@ -215,23 +261,39 @@ form.addEventListener('submit', async (event) => {
   }
 });
 
-const notifyForm = document.getElementById('notify');
-notifyForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const error = document.getElementById('notify-error');
-  error.hidden = true;
-  try {
-    const res = await fetch('/api/notify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(Object.fromEntries(new FormData(notifyForm)))
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error);
-    notifyForm.hidden = true;
-    document.getElementById('notify-done').hidden = false;
-  } catch (err) {
-    error.textContent = err.message || "We couldn't reach the server. Please try again.";
-    error.hidden = false;
-  }
+// The short name-and-email forms: the waitlist and the notify list.
+function smallForm(formId, url, onDone) {
+  const smallForm = document.getElementById(formId);
+  const error = smallForm.querySelector('.form-error');
+  smallForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    error.hidden = true;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.fromEntries(new FormData(smallForm)))
+      });
+      const data = await res.json();
+      if (data.spotOpened) {
+        location.href = '/register';
+        return;
+      }
+      if (!res.ok) throw new Error(data.error);
+      smallForm.hidden = true;
+      onDone(data);
+    } catch (err) {
+      error.textContent = err.message || "We couldn't reach the server. Please try again.";
+      error.hidden = false;
+    }
+  });
+}
+
+smallForm('waitlist-form', '/api/waitlist', (data) => {
+  const done = document.getElementById('waitlist-done');
+  done.textContent = `You're on the ${data.year} waitlist. If a spot opens up, we'll email you a link to register.`;
+  done.hidden = false;
+});
+smallForm('notify', '/api/notify', () => {
+  document.getElementById('notify-done').hidden = false;
 });

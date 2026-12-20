@@ -120,7 +120,37 @@ function publicStatus(settings) {
   if (settings.registration_mode === 'soon' || (settings.registration_mode === 'open' && !stripeReady)) status = 'soon';
   else if (settings.registration_mode !== 'open') status = 'closed';
   else if (spotsLeft === 0) status = 'waitlist';
-  return { status, spotsLeft };
+  const waitlistOpen = (status === 'waitlist' || status === 'closed') && !raceDayPassed(settings.race_date);
+  return { status, spotsLeft, waitlistOpen };
+}
+
+// The event date is free text. If it doesn't read as a date with a year, treat race day as not passed.
+function raceDayPassed(text) {
+  let day = /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '';
+  if (!day && /\b20\d\d\b/.test(text)) {
+    const date = new Date(text);
+    if (!Number.isNaN(date.getTime())) {
+      day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+    }
+  }
+  if (!day) return false;
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date());
+  return today > day;
+}
+
+const isRegistered = (year, email) => existingRegistration(year, email)?.status === 'registered';
+
+/** A waitlist invite that can still be used: right year, not revoked, and they haven't registered yet. */
+function findInvite(year, token) {
+  if (!token) return null;
+  const entry = db.prepare('SELECT * FROM waitlist WHERE year = ? AND invite_token = ?').get(year, token);
+  return entry && !isRegistered(year, entry.email) ? entry : null;
+}
+
+/** Someone with a waitlist invite may register however full or closed registration is, once Stripe is connected. */
+function signupState(settings, invite) {
+  if (invite) return stripeReady ? 'open' : 'soon';
+  return publicStatus(settings).status;
 }
 
 // ---------- App ----------
@@ -184,9 +214,14 @@ app.post('/api/register', async (req, res) => {
   if (clean(b.website)) return res.json({ code: 'TB-THANKS', status: 'registered' });
 
   const settings = getSettings();
-  let { status: state } = publicStatus(settings);
+  const year = Number(settings.year);
+  const inviteToken = clean(b.invite, 100);
+  let invite = findInvite(year, inviteToken);
+  if (inviteToken && !invite) return res.status(409).json({ error: inviteGone });
+  let state = signupState(settings, invite);
   if (state === 'soon') return res.status(409).json({ error: "Registration hasn't opened yet." });
   if (state === 'closed') return res.status(409).json({ error: 'Registration is closed right now.' });
+  if (state === 'waitlist') return res.status(409).json({ error: soldOut, soldOut: true });
 
   const reg = {
     first_name: clean(b.first_name, 80),
@@ -234,9 +269,11 @@ app.post('/api/register', async (req, res) => {
   if (!reg.why_running) errors.why_running = "Please tell us why you're signing up.";
   for (const [name, message] of Object.entries(REQUIRED_CHECKS)) if (b[name] !== true) errors[name] = message;
   if (!reg.waiver_signature) errors.waiver_signature = 'Please type your full legal name to sign.';
+  if (invite && reg.email !== invite.email.toLowerCase()) {
+    errors.email = `Please use the email address your waitlist link was sent to (${invite.email}).`;
+  }
   if (Object.keys(errors).length) return res.status(400).json({ error: 'Please fix the highlighted fields.', errors });
 
-  const year = Number(settings.year);
   // If they started paying earlier and came back, drop that attempt and start fresh.
   try {
     await releaseByEmail(year, reg.email);
@@ -245,36 +282,35 @@ app.post('/api/register', async (req, res) => {
   }
 
   // From here to startCheckout there is no waiting, so two people can't take the same last spot.
-  ({ status: state } = publicStatus(getSettings()));
-  if (state === 'soon' || state === 'closed') return res.status(409).json({ error: 'Registration just closed.' });
-  const existing = existingRegistration(year, reg.email);
-  // Waitlisted and cancelled runners may sign up again when there's a spot to pay for.
-  if (existing && (existing.status === 'registered' || state === 'waitlist')) {
-    const message = existing.status === 'waitlist'
-      ? "That email is already on the waitlist. We'll reach out if a spot opens."
-      : 'That email is already registered for this year.';
-    return res.status(409).json({ error: message, errors: { email: message } });
+  if (inviteToken) {
+    invite = findInvite(year, inviteToken);
+    if (!invite) return res.status(409).json({ error: inviteGone });
   }
-  if (state === 'open' && b.joining_waitlist === true) {
-    return res.status(409).json({ error: 'A spot just opened up.', spotOpened: true });
+  state = signupState(getSettings(), invite);
+  if (state === 'soon' || state === 'closed') return res.status(409).json({ error: 'Registration just closed.' });
+  if (state === 'waitlist') return res.status(409).json({ error: soldOut, soldOut: true });
+  // Cancelled runners may sign up again.
+  if (isRegistered(year, reg.email)) {
+    const message = 'That email is already registered for this year.';
+    return res.status(409).json({ error: message, errors: { email: message } });
   }
 
   const now = new Date().toISOString();
   const code = newCode();
   const { email_confirm, ...answers } = reg;
   const data = { ...answers, waiver_signed_at: now, created_at: now };
-  if (state === 'waitlist') {
-    insertRegistration({ ...data, code, year, status: 'waitlist' });
-    return res.status(201).json({ code, status: 'waitlist', firstName: reg.first_name });
-  }
+  if (invite) data.admin_notes = 'Registered with a waitlist invite.';
   try {
     const baseUrl = `${isProd ? 'https' : req.protocol}://${req.get('host')}`;
-    const checkoutUrl = await startCheckout({ code, year, data, feeDollars: Number(settings.fee), baseUrl });
+    const checkoutUrl = await startCheckout({ code, year, data, feeDollars: Number(settings.fee), baseUrl, invite: inviteToken });
     res.json({ checkoutUrl });
   } catch (err) {
     checkoutFailed(err, res);
   }
 });
+
+const soldOut = "We just filled up, so you haven't been charged. You can join the waitlist instead.";
+const inviteGone = "That waitlist link doesn't work anymore. If you think that's a mistake, reply to the email it came in.";
 
 function checkoutFailed(err, res) {
   if (err instanceof CheckoutBusyError) {
@@ -303,6 +339,40 @@ app.post('/api/checkout/cancel', async (req, res) => {
   }
   const registration = await releaseByCode(clean(req.body?.code, 20));
   res.json(registration ? paidResult(registration) : { state: 'cancelled' });
+});
+
+app.get('/api/invite/:token', (req, res) => {
+  if (tooMany(`invite:${req.ip}`, 60, 60 * 60 * 1000)) {
+    return res.status(429).json({ error: 'Too many attempts. Please try again later.' });
+  }
+  res.set('Cache-Control', 'no-store');
+  const invite = findInvite(Number(getSettings().year), clean(req.params.token, 100));
+  if (!invite) return res.status(404).json({ error: inviteGone });
+  res.json({ firstName: invite.first_name, lastName: invite.last_name, email: invite.email });
+});
+
+app.post('/api/waitlist', (req, res) => {
+  if (tooMany(`waitlist:${req.ip}`, 30, 60 * 60 * 1000)) {
+    return res.status(429).json({ error: 'Too many attempts. Please try again later.' });
+  }
+  const email = clean(req.body?.email, 200).toLowerCase();
+  const firstName = clean(req.body?.first_name, 80);
+  const lastName = clean(req.body?.last_name, 80);
+  if (clean(req.body?.website)) return res.json({ ok: true });
+  if (!firstName) return res.status(400).json({ error: 'Please enter your first name.' });
+  if (!lastName) return res.status(400).json({ error: 'Please enter your last name.' });
+  if (!isEmail(email)) return res.status(400).json({ error: 'Please enter a valid email address.' });
+  const settings = getSettings();
+  const year = Number(settings.year);
+  const { status, waitlistOpen } = publicStatus(settings);
+  if (status === 'open') return res.status(409).json({ error: 'Good news: spots just opened up!', spotOpened: true });
+  if (!waitlistOpen) return res.status(409).json({ error: "The waitlist isn't open right now." });
+  if (isRegistered(year, email)) return res.status(409).json({ error: 'That email is already registered for this year.' });
+  const added = db
+    .prepare('INSERT OR IGNORE INTO waitlist (year, first_name, last_name, email, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(year, firstName, lastName, email, new Date().toISOString());
+  if (added.changes) markDataChanged();
+  res.json({ ok: true, year });
 });
 
 app.post('/api/notify', (req, res) => {
@@ -358,6 +428,9 @@ const groupCount = (year, column, order) =>
      WHERE year = ? AND status = 'registered' AND ${column} != '' GROUP BY ${column}`
   ).all(year).sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
 
+// Whether a waitlist entry (aliased w) has since registered.
+const registeredSql = "EXISTS (SELECT 1 FROM registrations r WHERE r.year = w.year AND r.email = w.email AND r.status = 'registered')";
+
 admin.get('/summary', (req, res) => {
   const settings = getSettings();
   const year = Number(settings.year);
@@ -370,7 +443,7 @@ admin.get('/summary', (req, res) => {
     capacity: Number(settings.capacity),
     fee: Number(settings.fee),
     registered,
-    waitlist: count("status = 'waitlist'"),
+    waitlist: db.prepare(`SELECT COUNT(*) AS n FROM waitlist w WHERE year = ? AND NOT ${registeredSql}`).get(year).n,
     cancelled: count("status = 'cancelled'"),
     paid,
     unpaid: registered - paid,
@@ -395,7 +468,7 @@ admin.get('/registrations', (req, res) => {
 });
 
 const EDITABLE = {
-  status: (v) => (['registered', 'waitlist', 'cancelled'].includes(v) ? v : undefined),
+  status: (v) => (['registered', 'cancelled'].includes(v) ? v : undefined),
   paid: (v) => (typeof v === 'boolean' ? Number(v) : undefined),
   packet_picked_up: (v) => (typeof v === 'boolean' ? Number(v) : undefined),
   finished: (v) => (typeof v === 'boolean' ? Number(v) : undefined),
@@ -428,9 +501,11 @@ function dataStatus() {
   const dataChangedAt = getMeta('data_changed_at');
   const runners = db.prepare('SELECT COUNT(*) AS n FROM registrations').get().n;
   const notify = db.prepare('SELECT COUNT(*) AS n FROM notify_list').get().n;
+  const waitlist = db.prepare('SELECT COUNT(*) AS n FROM waitlist').get().n;
   return {
     year: Number(settings.year),
     runners,
+    waitlist,
     notify,
     lastBackupAt: lastBackupAt || null,
     // A backup counts as current only if nothing has changed since it was downloaded.
@@ -440,7 +515,7 @@ function dataStatus() {
 
 admin.get('/data-status', (req, res) => res.json(dataStatus()));
 
-// Tool 1: download a complete copy of the database (runners from every year, notify list, settings).
+// Tool 1: download a complete copy of the database (runners from every year, waitlist, notify list, settings).
 admin.get('/backup', (req, res, next) => {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const tmp = join(dataDir, `backup-${stamp}-${crypto.randomBytes(4).toString('hex')}.db`);
@@ -457,7 +532,7 @@ admin.get('/backup', (req, res, next) => {
   });
 });
 
-// Tool 2: delete runner data and set the site up for the next run.
+// Tool 2: delete runner and waitlist data and set the site up for the next run. The notify list stays.
 admin.post('/new-year', (req, res) => {
   const b = req.body || {};
   const status = dataStatus();
@@ -470,15 +545,14 @@ admin.post('/new-year', (req, res) => {
   if (activeHolds(status.year)) {
     return res.status(409).json({ error: 'Someone is in the middle of paying. Close registration and try again in 40 minutes.' });
   }
-  const clearNotify = b.clear_notify === true;
 
   db.exec('BEGIN IMMEDIATE');
   let removedRunners;
-  let removedNotify = 0;
+  let removedWaitlist;
   try {
     removedRunners = db.prepare('DELETE FROM registrations').run().changes;
+    removedWaitlist = db.prepare('DELETE FROM waitlist').run().changes;
     db.prepare('DELETE FROM checkouts').run();
-    if (clearNotify) removedNotify = db.prepare('DELETE FROM notify_list').run().changes;
     // Dates and deadlines go back to placeholders; fee and capacity carry over.
     saveSettings({
       year: nextYear,
@@ -497,11 +571,53 @@ admin.post('/new-year', (req, res) => {
   // Rebuild the file and flush the write-ahead log, so deleted personal data doesn't linger on disk.
   db.exec('VACUUM');
   db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-  res.json({ removedRunners, removedNotify, year: Number(nextYear) });
+  res.json({ removedRunners, removedWaitlist, year: Number(nextYear) });
+});
+
+const waitlistRows = (year) =>
+  db.prepare(`SELECT w.*, ${registeredSql} AS registered FROM waitlist w WHERE year = ? ORDER BY created_at, id`).all(year);
+
+admin.get('/waitlist', (req, res) => {
+  res.json(waitlistRows(Number(getSettings().year)));
+});
+
+// Makes (or keeps) the entry's private registration link. The organizer emails it to them.
+admin.post('/waitlist/:id/invite', (req, res) => {
+  const id = Number(req.params.id);
+  const entry = db.prepare(`SELECT w.*, ${registeredSql} AS registered FROM waitlist w WHERE id = ?`).get(id);
+  if (!entry) return res.status(404).json({ error: 'That person is no longer on the waitlist.' });
+  if (entry.registered) return res.status(409).json({ error: `${entry.first_name} has already registered.` });
+  if (!entry.invite_token) {
+    db.prepare('UPDATE waitlist SET invite_token = ?, invited_at = ? WHERE id = ?')
+      .run(crypto.randomBytes(18).toString('base64url'), new Date().toISOString(), id);
+    markDataChanged();
+  }
+  res.json(db.prepare('SELECT invite_token FROM waitlist WHERE id = ?').get(id));
+});
+
+admin.delete('/waitlist/:id/invite', (req, res) => {
+  const result = db.prepare("UPDATE waitlist SET invite_token = NULL, invited_at = '' WHERE id = ?").run(Number(req.params.id));
+  if (!result.changes) return res.status(404).json({ error: 'That person is no longer on the waitlist.' });
+  markDataChanged();
+  res.json({ ok: true });
+});
+
+admin.delete('/waitlist/:id', (req, res) => {
+  const result = db.prepare('DELETE FROM waitlist WHERE id = ?').run(Number(req.params.id));
+  if (!result.changes) return res.status(404).json({ error: 'That person is no longer on the waitlist.' });
+  markDataChanged();
+  res.json({ ok: true });
 });
 
 admin.get('/notify', (req, res) => {
   res.json(db.prepare('SELECT * FROM notify_list ORDER BY created_at DESC').all());
+});
+
+admin.delete('/notify/:id', (req, res) => {
+  const result = db.prepare('DELETE FROM notify_list WHERE id = ?').run(Number(req.params.id));
+  if (!result.changes) return res.status(404).json({ error: 'That person is no longer on the list.' });
+  markDataChanged();
+  res.json({ ok: true });
 });
 
 admin.get('/settings', (req, res) => res.json({ ...getSettings(), stripeMode }));
@@ -558,6 +674,14 @@ admin.get('/export/registrations.csv', (req, res) => {
     ['Waiver signature', (r) => r.waiver_signature], ['Waiver signed at', (r) => r.waiver_signed_at],
     ['Admin notes', (r) => r.admin_notes], ['Registered at', (r) => r.created_at]
   ], rows);
+});
+
+admin.get('/export/waitlist.csv', (req, res) => {
+  const year = Number(getSettings().year);
+  sendCsv(res, `taco-bell-50k-${year}-waitlist.csv`, [
+    ['First name', (r) => r.first_name], ['Last name', (r) => r.last_name], ['Email', (r) => r.email],
+    ['Joined', (r) => r.created_at], ['Invited', (r) => r.invited_at], ['Registered', (r) => yesNo(r.registered)]
+  ], waitlistRows(year));
 });
 
 admin.get('/export/notify.csv', (req, res) => {

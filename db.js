@@ -54,6 +54,20 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
+  -- One list per event year. An organizer can send someone a private invite link (invite_token)
+  -- that lets them register and pay even while registration is full or closed.
+  CREATE TABLE IF NOT EXISTS waitlist (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    year         INTEGER NOT NULL,
+    first_name   TEXT NOT NULL,
+    last_name    TEXT NOT NULL,
+    email        TEXT NOT NULL COLLATE NOCASE,
+    invite_token TEXT UNIQUE,
+    invited_at   TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL,
+    UNIQUE (year, email)
+  );
+
   -- Sign-ups waiting on payment. Each holds a spot until hold_until, and becomes a registration once paid.
   CREATE TABLE IF NOT EXISTS checkouts (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -96,12 +110,26 @@ for (const [from, to] of [["Men's", 'Male'], ["Women's", 'Female'], ['Nonbinary'
   db.prepare('UPDATE registrations SET category = ? WHERE category = ?').run(to, from);
 }
 
+// Waitlist sign-ups used to be full registrations with status 'waitlist'. Move them to the waitlist.
+db.exec('BEGIN IMMEDIATE');
+try {
+  db.exec(`
+    INSERT OR IGNORE INTO waitlist (year, first_name, last_name, email, created_at)
+      SELECT year, first_name, last_name, email, created_at FROM registrations WHERE status = 'waitlist';
+    DELETE FROM registrations WHERE status = 'waitlist';
+  `);
+  db.exec('COMMIT');
+} catch (err) {
+  db.exec('ROLLBACK');
+  throw err;
+}
+
 // Everything an organizer might change year to year. Editable in Admin > Settings.
 export const DEFAULT_SETTINGS = {
   year: '2027',
   race_date: 'Date coming soon',
   start_time: '6:30 AM',
-  // 'soon' (before launch), 'open', or 'closed' (after the run). A new database starts at 'soon'
+  // 'soon' (before launch), 'open', or 'closed' (full, or after the run). A new database starts at 'soon'
   // so nobody can sign up on a fresh deploy until an organizer opens registration.
   registration_mode: 'soon',
   capacity: '100',
@@ -135,7 +163,7 @@ export function getMeta(key) {
 export function setMeta(key, value) {
   upsert.run(key, value);
 }
-/** Call whenever runner or notify-list data changes, so we know whether the last backup is current. */
+/** Call whenever runner, waitlist, or notify-list data changes, so we know whether the last backup is current. */
 export function markDataChanged() {
   setMeta('data_changed_at', new Date().toISOString());
 }

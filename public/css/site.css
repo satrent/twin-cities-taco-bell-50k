@@ -67,6 +67,9 @@ h2 { font: 400 clamp(2.4rem, 6vw, 3.75rem)/1.05 var(--display); text-transform: 
 .when dd { margin: 0; font-weight: 600; }
 .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .spots { margin: 0; font-weight: 700; color: var(--peach); }
+.hero-note { margin: 0 0 20px; max-width: 34em; font-size: 1.05rem; font-weight: 600; color: var(--peach); }
+.btn-light { border-color: var(--peach); color: #fff; padding: 14px 28px; font-size: 1.1rem; }
+.btn-light:hover { background: var(--peach); border-color: var(--peach); color: var(--ink); }
 
 .collage { position: relative; aspect-ratio: 1 / 1.02; }
 .collage img { position: absolute; width: 56%; border: 8px solid #fff; border-radius: 4px; box-shadow: 0 14px 30px rgb(30 5 30 / .45); }
@@ -176,6 +179,7 @@ input:not([type=checkbox]), select, textarea { display: block; width: 100%; marg
 .done p { margin: 0 0 8px; }
 .code { font: 400 2.6rem/1.2 var(--display); letter-spacing: .05em; color: var(--orange-ink); }
 #done-next { margin: 14px auto 22px; max-width: 30em; }
+.signup + .signup { margin-top: 40px; }
 .done-note { padding: 16px; background: #fff; border-radius: 8px; font-weight: 600; }
 
 /* Small screens */

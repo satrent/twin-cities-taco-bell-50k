@@ -55,7 +55,6 @@ tbody tr:hover { background: #fdf9f5; }
 td input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--purple); cursor: pointer; }
 td select { margin: 0; width: auto; padding: 4px 6px; font-size: .88rem; }
 td .bib { margin: 0; width: 64px; padding: 4px 6px; font-size: .9rem; }
-.status-waitlist { background: #fff2dd; }
 .status-cancelled { background: #eee; color: var(--muted); }
 
 /* Runner details */
@@ -88,3 +87,10 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
 .btn-danger { background: #a81c20; border-color: #a81c20; color: #fff; }
 .btn-danger:hover { background: #8c1619; border-color: #8c1619; color: #fff; }
 .btn-danger:disabled { background: #d9b8b9; border-color: #d9b8b9; cursor: not-allowed; opacity: 1; }
+
+.pill { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #eee; font-size: .85rem; font-weight: 600; white-space: nowrap; }
+.pill-invited { background: #fff2dd; }
+.pill-done { background: #e2f4e4; }
+.invite-link { display: block; width: 100%; min-width: 16em; margin-top: 6px; font-size: .8rem; }
+.actions { white-space: nowrap; }
+.actions .btn + .btn { margin-left: 6px; }
