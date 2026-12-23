@@ -27,11 +27,15 @@ registered once Stripe confirms payment; until then their spot is held for about
 ## Where things live
 
 - `server.js`: pages, public API, and admin API
+- `email.js`: sends the confirmation email through Resend
 - `db.js`: database schema and default settings
 - `public/`: the pages, styles, scripts, and images
 - `data/`: the database and generated password. It holds personal data, so never commit it.
 
 The date, fee, capacity, and registration open/closed state are all edited in Admin > Settings.
+
+The confirmation email's text is edited there too. It needs `RESEND_API_KEY` and `EMAIL_FROM`, and stays
+off until an organizer turns it on.
 
 Admin > **Backups & new year** downloads a full database backup and, separately, clears runner
 data to set the site up for the next run.
@@ -51,4 +55,3 @@ See [DEPLOY.md](DEPLOY.md) for setting up Render, connecting the domain, and sen
 ## Not built yet
 
 - Refunds. Julie refunds in the Stripe Dashboard, then marks the runner cancelled in the admin.
-- Confirmation emails. Runners see their confirmation code on screen.

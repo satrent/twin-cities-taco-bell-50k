@@ -98,6 +98,33 @@ won't open, Render's log says why, such as a permission the key is missing.
 
 **Refunds:** refund the payment in Stripe, then set the runner to **Cancelled** in Admin.
 
+## Connecting the confirmation email (Julie)
+
+Runners get this email once they've paid. It's sent through Resend, whose free plan allows 100 emails
+a day and 3,000 a month. Julie needs to own the domain first.
+
+1. Create a [Resend](https://resend.com) account and turn on two-factor authentication.
+2. In Resend, go to **Domains** and add `twincitiestacobell50k.com`. It shows a few DNS records.
+3. In Porkbun, open the domain's **DNS** settings and add exactly those records. For the host, enter
+   only the part before the domain, such as `send` or `resend._domainkey`. Leave the records that point
+   the site at Render alone.
+4. Wait for Resend to show the domain as **Verified**.
+5. In Resend, go to **API Keys** and create a key that can only send email, limited to this domain if
+   offered. It goes straight from Resend into Render. Don't send it by text, email, or chat.
+6. In Render, open the service's **Environment** settings, add both, and save. Render redeploys.
+
+   | Key | Value |
+   |---|---|
+   | `RESEND_API_KEY` | the API key (`re_…`) |
+   | `EMAIL_FROM` | `Twin Cities Taco Bell 50k <noreply@twincitiestacobell50k.com>` |
+
+7. In Admin > Settings > **Confirmation email**, fill in where replies go, edit the message, and click
+   **Send me a test**. Check the spam folder too. When it looks right, switch it to **On** and save.
+
+If an email can't be sent, the runner is still registered. Admin > Runners > **Registered, no
+confirmation email** lists them, and Render's log says why. Runners who signed up before the email was
+turned on are in that list too.
+
 ## Afterward
 
 - **Sending an update (Trent):** push to `main` on GitHub. The **Deploy to Render** GitHub Action

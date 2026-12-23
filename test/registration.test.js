@@ -7,14 +7,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { startFakeStripe } from './fake-stripe.js';
+import { startFakeResend } from './fake-resend.js';
 import { FIRST_SCHEMA } from './first-schema.js';
 
 const PORT = 3987;
 const STRIPE_PORT = 3988;
+const RESEND_PORT = 3990;
 const WEBHOOK_SECRET = 'whsec_fake_for_tests';
 const base = `http://localhost:${PORT}/api`;
 const dirs = [];
 let stripe;
+let resend;
 let server;
 let cookie;
 let db;
@@ -26,7 +29,7 @@ async function startServer(port, env) {
   old.exec(FIRST_SCHEMA);
   old.close();
   const child = spawn(process.execPath, ['server.js'], {
-    env: { ...process.env, STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '', NODE_ENV: 'test', PORT: port, DATA_DIR: dir, ADMIN_PASSWORD: 'test-only', ...env },
+    env: { ...process.env, STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '', RESEND_API_KEY: '', EMAIL_FROM: '', NODE_ENV: 'test', PORT: port, DATA_DIR: dir, ADMIN_PASSWORD: 'test-only', ...env },
     stdio: ['ignore', 'pipe', 'ignore']
   });
   await new Promise((resolve, reject) => {
@@ -77,8 +80,10 @@ const waitlist = () => json(send('GET', '/admin/waitlist'));
 
 before(async () => {
   stripe = await startFakeStripe(STRIPE_PORT);
+  resend = await startFakeResend(RESEND_PORT);
   const started = await startServer(PORT, {
-    STRIPE_SECRET_KEY: 'rk_test_fake', STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, STRIPE_API_BASE: `http://localhost:${STRIPE_PORT}`
+    STRIPE_SECRET_KEY: 'rk_test_fake', STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, STRIPE_API_BASE: `http://localhost:${STRIPE_PORT}`,
+    RESEND_API_KEY: 're_fake', EMAIL_FROM: 'Taco Bell 50k <noreply@example.com>', RESEND_API_BASE: `http://localhost:${RESEND_PORT}`
   });
   server = started.child;
   db = new DatabaseSync(join(started.dir, 'taco50k.db'));
@@ -90,16 +95,97 @@ before(async () => {
 beforeEach(async () => {
   db.exec('DELETE FROM registrations; DELETE FROM checkouts; DELETE FROM waitlist');
   await settings({ registration_mode: 'open', capacity: '100', fee: '85', race_date: 'May 22, 2099' });
+  db.exec("UPDATE settings SET value = 'off' WHERE key = 'email_enabled'");
+  Object.assign(resend, { sent: [], attempts: 0, failWith: [] });
 });
 
 after(() => {
   server.kill();
   stripe.close();
+  resend.close();
   db.close();
   dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 });
 
-test('without Stripe keys, registration cannot open', async () => {
+const email = (extra) => send('PUT', '/admin/email', {
+  email_enabled: 'on', email_reply_to: 'organizer@example.com',
+  email_subject: 'Welcome {first_name}', email_body: 'See you {race_date}. Code {code}, shirt {shirt}.', ...extra
+});
+async function until(check) {
+  for (let i = 0; i < 100; i++) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.fail('Timed out waiting.');
+}
+const confirmed = async () => (await runners())[0]?.confirmation_sent_at;
+
+test('a runner who pays gets one confirmation email', async () => {
+  assert.equal((await email()).status, 200);
+  const session = await checkout('a@example.com');
+  await completed(session); // unpaid
+  assert.equal(resend.attempts, 0);
+  stripe.pay(session.id);
+  await Promise.all([completed(session), send('GET', `/checkout/${session.id}`), completed(session)]);
+  await until(confirmed);
+  assert.equal(resend.attempts, 1);
+  const [message] = resend.sent;
+  assert.deepEqual(message.to, ['a@example.com']);
+  assert.equal(message.reply_to, 'organizer@example.com');
+  assert.equal(message.subject, 'Welcome Test');
+  assert.equal(message.text, `See you May 22, 2099. Code ${session.client_reference_id}, shirt M, Purple.`);
+});
+
+test('no email goes out while it is turned off', async () => {
+  await email({ email_enabled: 'off' });
+  await completed(stripe.pay((await checkout('a@example.com')).id));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(resend.attempts, 0);
+  assert.equal((await runners()).length, 1);
+});
+
+test('a brief email outage is retried with the same key', async () => {
+  await email();
+  resend.failWith = [500];
+  await completed(stripe.pay((await checkout('a@example.com')).id));
+  await until(confirmed);
+  assert.equal(resend.attempts, 2);
+  assert.match(resend.sent[0].key, /^confirmation-TB-/);
+});
+
+test('a rejected email leaves the runner registered and marked as not emailed', async () => {
+  await email();
+  resend.failWith = [403];
+  assert.equal((await completed(stripe.pay((await checkout('a@example.com')).id))).status, 200);
+  await until(() => resend.attempts === 1);
+  const [runner] = await runners();
+  assert.equal(runner.status, 'registered');
+  assert.equal(runner.confirmation_sent_at, '');
+});
+
+test('email drafts are checked before saving', async () => {
+  await email();
+  const bad = [{ email_body: 'Hi {frist_name}' }, { email_subject: '' }, { email_reply_to: 'nope' },
+    { email_body: 'x'.repeat(8001) }, { email_enabled: 'maybe' }];
+  for (const extra of bad) assert.equal((await email(extra)).status, 400);
+  assert.match((await json(email(bad[0]))).error, /\{frist_name\}/);
+  await settings({ email_body: 'Hi {frist_name}' }); // the other form can't get around the checks
+  assert.match((await json(send('GET', '/admin/settings'))).email_body, /^See you/);
+});
+
+test('a test email uses the unsaved draft and goes only to the organizer', async () => {
+  await email({ email_enabled: 'off' });
+  const draft = { email_reply_to: 'me@example.com', email_subject: 'Draft', email_body: 'Hi {first_name}' };
+  assert.equal((await send('POST', '/admin/email/test', draft)).status, 200);
+  assert.deepEqual(resend.sent.map((m) => [m.to[0], m.subject, m.text]), [['me@example.com', '[Test] Draft', 'Hi Baja']]);
+  resend.failWith = [403];
+  const res = await send('POST', '/admin/email/test', draft);
+  assert.equal(res.status, 502);
+  assert.match((await res.json()).error, /Pretend problem/);
+  assert.equal((await fetch(`${base}/admin/email/test`, { method: 'POST' })).status, 401);
+});
+
+test('without Stripe and email keys, registration and the email stay off', async () => {
   const { child } = await startServer(3989, {});
   const url = 'http://localhost:3989/api';
   try {
@@ -108,6 +194,10 @@ test('without Stripe keys, registration cannot open', async () => {
     const res = await fetch(`${url}/admin/settings`, { method: 'PUT', headers, body: '{"registration_mode":"open"}' });
     assert.equal(res.status, 400);
     assert.equal((await send('POST', '/register', form('a@example.com'), url)).status, 409);
+    const draft = { email_enabled: 'on', email_reply_to: 'o@example.com', email_subject: 'Hi', email_body: 'Hi' };
+    const save = (body) => fetch(`${url}/admin/email`, { method: 'PUT', headers, body: JSON.stringify(body) });
+    assert.equal((await save(draft)).status, 400);
+    assert.equal((await save({ ...draft, email_enabled: 'off' })).status, 200);
   } finally {
     child.kill();
   }
@@ -284,7 +374,9 @@ test('an organizer can remove someone from the notify list', async () => {
 });
 
 test('starting a new year clears runners and the waitlist but keeps the notify list', async () => {
+  await email();
   await completed(stripe.pay((await checkout('a@example.com')).id));
+  await until(confirmed);
   await settings({ registration_mode: 'closed' });
   await joinWaitlist('b@example.com');
   await send('POST', '/notify', { first_name: 'C', last_name: 'D', email: 'keep@example.com' });
@@ -292,5 +384,6 @@ test('starting a new year clears runners and the waitlist but keeps the notify l
   const result = await json(send('POST', '/admin/new-year', { year: '2099', confirm: 'DELETE' }));
   assert.equal(result.removedRunners, 1);
   assert.equal(result.removedWaitlist, 1);
+  assert.equal((await json(send('GET', '/admin/settings'))).email_enabled, 'off');
   assert.ok((await json(send('GET', '/admin/notify'))).some((n) => n.email === 'keep@example.com'));
 });

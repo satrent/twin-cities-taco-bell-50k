@@ -43,6 +43,7 @@
           <option value="registered">Registered</option>
           <option value="unpaid">Registered, unpaid</option>
           <option value="nopacket">Registered, no packet yet</option>
+          <option value="noemail">Registered, no confirmation email</option>
           <option value="cancelled">Cancelled</option>
           <option value="all">Everyone</option>
         </select>
@@ -120,6 +121,37 @@
           <span id="settings-saved" role="status"></span>
         </div>
       </form>
+
+      <h2 class="settings-heading">Confirmation email</h2>
+      <form id="email-form" class="settings">
+        <p class="wide data-status" id="email-status"></p>
+        <label>Send to runners when they pay
+          <select name="email_enabled">
+            <option value="off">Off</option>
+            <option value="on">On</option>
+          </select>
+        </label>
+        <label>Replies go to <input name="email_reply_to" type="email" maxlength="200" required>
+          <small>Test emails are sent here too.</small></label>
+        <label class="wide">Subject <input name="email_subject" maxlength="200" required></label>
+        <label class="wide">Message <textarea name="email_body" rows="18" maxlength="8000" required></textarea>
+          <small>Plain text. Web addresses become links in most email apps.</small></label>
+        <div class="wide">
+          <p class="placeholder-title">Click to insert a detail that fills itself in:</p>
+          <div class="placeholders" id="placeholders"></div>
+        </div>
+        <div class="wide email-preview">
+          <p class="placeholder-title">Preview, with a made-up runner</p>
+          <p class="email-preview-subject" id="preview-subject"></p>
+          <p class="email-preview-body" id="preview-body"></p>
+        </div>
+        <p class="form-error wide" id="email-error" role="alert" hidden></p>
+        <div class="wide save-row">
+          <button class="btn btn-primary" type="submit">Save email</button>
+          <button class="btn" type="button" id="email-test">Send me a test</button>
+          <span id="email-saved" role="status"></span>
+        </div>
+      </form>
     </section>
     <section id="tab-data" hidden>
       <div class="toolbar"><h1>Backups &amp; new year</h1></div>
@@ -139,6 +171,7 @@
             <li>The event year changes to the year you enter below.</li>
             <li>Registration switches to <strong>Coming soon</strong>.</li>
             <li>The event date, deadlines, refund cutoff, and packet pickup go back to "To be announced."</li>
+            <li>The confirmation email is turned off. Its text stays, so check it before turning it back on.</li>
             <li>The fee, capacity, and start time stay as they are.</li>
           </ul>
           <p class="data-status" id="new-year-status" role="status"></p>

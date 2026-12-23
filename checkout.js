@@ -1,4 +1,5 @@
 import { db, markDataChanged } from './db.js';
+import { sendConfirmation } from './email.js';
 import { createSession, expireSession, getSession } from './stripe.js';
 
 // Stripe's minimum is 30 minutes; the extra minute covers clock differences.
@@ -58,6 +59,7 @@ export function completeCheckout(session) {
   };
   const row = { ...JSON.parse(pending.data), ...payment, code: pending.code, year: pending.year, status: 'registered' };
 
+  let added = false;
   db.exec('BEGIN IMMEDIATE');
   try {
     const existing = findRegistration.get(pending.year, pending.email);
@@ -76,6 +78,7 @@ export function completeCheckout(session) {
         db.prepare('DELETE FROM registrations WHERE id = ?').run(existing.id);
       }
       insertRegistration(row);
+      added = true;
     }
     deletePending.run(pending.id);
     db.exec('COMMIT');
@@ -83,7 +86,10 @@ export function completeCheckout(session) {
     db.exec('ROLLBACK');
     throw err;
   }
-  return bySession.get(session.id);
+  const registration = bySession.get(session.id);
+  // Not awaited: Stripe and the runner's browser shouldn't wait on the email.
+  if (added) sendConfirmation(registration);
+  return registration;
 }
 
 /** Gives up an unpaid sign-up and frees its spot. Returns the registration if it turns out they already paid. */

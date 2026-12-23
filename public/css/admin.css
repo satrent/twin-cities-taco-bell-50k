@@ -70,7 +70,15 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
 /* Settings */
 .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; padding: 22px; background: #fff; border: 1px solid var(--line); border-radius: 10px; max-width: 820px; }
 .settings small { display: block; margin-top: 4px; font-weight: 400; color: var(--muted); }
-.save-row { display: flex; align-items: center; gap: 12px; }
+.settings-heading { margin: 32px 0 12px; font: 400 1.6rem/1.1 var(--display); text-transform: uppercase; color: var(--purple); }
+.placeholder-title { margin: 0 0 8px; font-weight: 600; font-size: .95rem; }
+.placeholders { display: flex; flex-wrap: wrap; gap: 8px; }
+.placeholders .pill { border: 0; padding: 5px 12px; color: var(--ink); font-family: var(--body); cursor: pointer; }
+.placeholders .pill:hover { background: var(--peach); }
+.email-preview { padding: 16px 18px; border-radius: 8px; background: #f8f3ef; }
+.email-preview-subject { margin: 0 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); font-weight: 700; }
+.email-preview-body { margin: 0; font-size: .95rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; padding: 10px 16px; border-radius: 8px; background: var(--ink); color: #fff; font-weight: 500; }
 

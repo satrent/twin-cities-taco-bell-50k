@@ -140,6 +140,7 @@ function visibleRunners() {
       registered: r.status === 'registered',
       unpaid: r.status === 'registered' && !r.paid,
       nopacket: r.status === 'registered' && !r.packet_picked_up,
+      noemail: r.status === 'registered' && !r.confirmation_sent_at,
       cancelled: r.status === 'cancelled',
       all: true
     }[filter];
@@ -241,7 +242,8 @@ function openDetail(id) {
       ...(r.diet ? row('Diet', r.diet) : []),
       ...row('Emergency contact', el('span', {}, `${r.emergency_name} · `, phoneLink(r.emergency_phone))),
       ...row('Waiver', `Signed "${r.waiver_signature}" on ${fullDate(r.waiver_signed_at)}`),
-      ...row('Signed up', fullDate(r.created_at))),
+      ...row('Signed up', fullDate(r.created_at)),
+      ...row('Confirmation email', r.confirmation_sent_at ? `Sent ${fullDate(r.confirmation_sent_at)}` : 'Not sent')),
     el('label', { class: 'detail-notes' }, 'Organizer notes', notes),
     el('button', {
       type: 'button',
@@ -369,18 +371,82 @@ async function removeNotify(entry) {
 }
 
 // ---------- Settings ----------
+let savedSettings = {};
+let emailTemplate = null;
+
 async function loadSettings() {
   const values = await api('/settings');
-  const form = $('settings');
-  Object.entries(values).forEach(([key, value]) => {
-    if (form.elements[key]) form.elements[key].value = value;
-  });
+  savedSettings = values;
+  for (const form of [$('settings'), $('email-form')]) {
+    Object.entries(values).forEach(([key, value]) => {
+      if (form.elements[key]) form.elements[key].value = value;
+    });
+  }
+  $('email-status').textContent = values.emailReady
+    ? 'The email service is connected.'
+    : "The email service isn't connected yet. You can write and save the email now, and turn it on later.";
+  $('email-test').disabled = !values.emailReady;
   $('stripe-status').textContent = {
     live: 'Stripe is connected. Runners pay with real cards.',
     test: "Stripe is in test mode. Payments aren't real, so don't open registration to the public yet.",
     off: "Stripe isn't connected, so registration can't open yet."
   }[values.stripeMode];
+  if (!emailTemplate) {
+    emailTemplate = await import('/js/email-template.js');
+    $('placeholders').replaceChildren(...Object.entries(emailTemplate.PLACEHOLDERS).map(([name, label]) =>
+      el('button', { type: 'button', class: 'pill', title: `{${name}}`, onclick: () => insertPlaceholder(name) }, label)));
+  }
+  renderEmailPreview();
 }
+
+function insertPlaceholder(name) {
+  const box = $('email-form').elements.email_body;
+  box.setRangeText(`{${name}}`, box.selectionStart, box.selectionEnd, 'end');
+  box.focus();
+  renderEmailPreview();
+}
+
+function renderEmailPreview() {
+  if (!emailTemplate) return;
+  const form = $('email-form').elements;
+  const { subject, text } = emailTemplate.fillEmail(
+    { subject: form.email_subject.value, body: form.email_body.value }, emailTemplate.SAMPLE_RUNNER, savedSettings);
+  $('preview-subject').textContent = subject;
+  $('preview-body').textContent = text;
+}
+
+const emailDraft = () => JSON.stringify(Object.fromEntries(new FormData($('email-form'))));
+
+async function submitEmail(request, message) {
+  const error = $('email-error');
+  error.hidden = true;
+  $('email-saved').textContent = '';
+  try {
+    $('email-saved').textContent = message(await request());
+  } catch (err) {
+    if (err instanceof AuthError) return;
+    error.textContent = err.message;
+    error.hidden = false;
+  }
+}
+
+$('email-form').addEventListener('input', () => {
+  $('email-saved').textContent = '';
+  renderEmailPreview();
+});
+
+$('email-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  submitEmail(() => api('/email', { method: 'PUT', body: emailDraft() }), (s) =>
+    s.email_enabled === 'on' ? 'Saved. Runners get this email when they pay.' : 'Saved. The email is off.');
+});
+
+$('email-test').addEventListener('click', async () => {
+  if (!$('email-form').reportValidity()) return;
+  $('email-test').disabled = true;
+  await submitEmail(() => api('/email/test', { method: 'POST', body: emailDraft() }), (r) => `Test sent to ${r.sentTo}.`);
+  $('email-test').disabled = false;
+});
 
 // ---------- Backups & new year ----------
 let dataStatus = null;
@@ -475,7 +541,8 @@ $('settings').addEventListener('submit', async (event) => {
   error.hidden = true;
   saved.textContent = '';
   try {
-    await api('/settings', { method: 'PUT', body: JSON.stringify(Object.fromEntries(new FormData(event.target))) });
+    savedSettings = await api('/settings', { method: 'PUT', body: JSON.stringify(Object.fromEntries(new FormData(event.target))) });
+    renderEmailPreview();
     saved.textContent = 'Saved.';
   } catch (err) {
     if (err instanceof AuthError) return;
