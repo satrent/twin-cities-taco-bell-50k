@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import {
   db, dataDir, getSettings, saveSettings, registeredCount, DEFAULT_SETTINGS, getMeta, setMeta, markDataChanged
 } from './db.js';
+import { emailReady, sendTest } from './email.js';
+import { unknownPlaceholders } from './public/js/email-template.js';
 import { readWebhook, stripeMode, stripeReady } from './stripe.js';
 import {
   activeHolds, CheckoutBusyError, checkoutResult, completeCheckout, existingRegistration, forgetExpired,
@@ -553,14 +555,16 @@ admin.post('/new-year', (req, res) => {
     removedRunners = db.prepare('DELETE FROM registrations').run().changes;
     removedWaitlist = db.prepare('DELETE FROM waitlist').run().changes;
     db.prepare('DELETE FROM checkouts').run();
-    // Dates and deadlines go back to placeholders; fee and capacity carry over.
+    // Dates and deadlines go back to placeholders; fee and capacity carry over. The confirmation email keeps
+    // its text but is turned off, so last year's details don't go out until someone has checked them.
     saveSettings({
       year: nextYear,
       registration_mode: 'soon',
       race_date: DEFAULT_SETTINGS.race_date,
       deadline: DEFAULT_SETTINGS.deadline,
       refund_cutoff: DEFAULT_SETTINGS.refund_cutoff,
-      packet_pickup: DEFAULT_SETTINGS.packet_pickup
+      packet_pickup: DEFAULT_SETTINGS.packet_pickup,
+      email_enabled: 'off'
     });
     db.exec('COMMIT');
   } catch (err) {
@@ -620,13 +624,61 @@ admin.delete('/notify/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-admin.get('/settings', (req, res) => res.json({ ...getSettings(), stripeMode }));
+admin.get('/settings', (req, res) => res.json({ ...getSettings(), stripeMode, emailReady }));
+
+const EMAIL_LIMITS = { email_subject: 200, email_body: 8000, email_reply_to: 200 };
+
+function readEmailDraft(b) {
+  return Object.fromEntries(Object.keys(EMAIL_LIMITS).map((key) => [key, String(b[key] ?? '').replaceAll('\r\n', '\n').trim()]));
+}
+
+/** What's wrong with a confirmation email draft, or null if it can be sent. */
+function emailDraftError(draft) {
+  if (!draft.email_subject) return 'The email needs a subject.';
+  if (!draft.email_body) return 'The email needs a message.';
+  if (!isEmail(draft.email_reply_to)) return 'Enter the email address that replies should go to.';
+  // Refuse rather than cut the end off without saying so.
+  for (const [key, max] of Object.entries(EMAIL_LIMITS)) {
+    if (draft[key].length > max) return `The ${key === 'email_body' ? 'message' : key === 'email_subject' ? 'subject' : 'reply address'} can be up to ${max} characters.`;
+  }
+  const unknown = unknownPlaceholders(`${draft.email_subject}\n${draft.email_body}`);
+  if (unknown.length) return `${unknown[0]} isn't one of the placeholders. Check the spelling against the list.`;
+  return null;
+}
+
+admin.put('/email', (req, res) => {
+  const b = req.body || {};
+  const draft = readEmailDraft(b);
+  if (!['on', 'off'].includes(b.email_enabled)) return res.status(400).json({ error: 'The email must be on or off.' });
+  const error = emailDraftError(draft);
+  if (error) return res.status(400).json({ error });
+  if (b.email_enabled === 'on' && !emailReady) {
+    return res.status(400).json({ error: "The email can't be turned on until the email service is connected. See DEPLOY.md." });
+  }
+  saveSettings({ ...draft, email_enabled: b.email_enabled });
+  res.json(getSettings());
+});
+
+admin.post('/email/test', async (req, res) => {
+  if (!emailReady) return res.status(409).json({ error: "The email service isn't connected yet." });
+  if (tooMany('email-test', 30, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many test emails. Try again later.' });
+  const draft = readEmailDraft(req.body || {});
+  const error = emailDraftError(draft);
+  if (error) return res.status(400).json({ error });
+  try {
+    await sendTest(draft);
+  } catch (err) {
+    console.error(err);
+    return res.status(502).json({ error: `The email service said: ${err.message}` });
+  }
+  res.json({ sentTo: draft.email_reply_to });
+});
 
 admin.put('/settings', (req, res) => {
   const b = req.body || {};
   const next = {};
   for (const key of Object.keys(DEFAULT_SETTINGS)) {
-    if (key in b) next[key] = clean(String(b[key]), 500);
+    if (key in b && !key.startsWith('email_')) next[key] = clean(String(b[key]), 500);
   }
   if ('year' in next && !/^20\d\d$/.test(next.year)) return res.status(400).json({ error: 'Year must look like 2027.' });
   if ('capacity' in next && !/^\d{1,5}$/.test(next.capacity)) return res.status(400).json({ error: 'Capacity must be a whole number.' });
@@ -710,5 +762,6 @@ app.use((err, req, res, next) => {
 app.listen(PORT, () => {
   console.log(isProd ? `Taco Bell 50k site listening on port ${PORT}` : `Taco Bell 50k site running at http://localhost:${PORT}`);
   console.log(`Stripe: ${stripeMode}${stripeReady ? '' : ' (registration stays off until STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are set)'}`);
+  console.log(`Confirmation email: ${emailReady ? 'connected' : 'off until RESEND_API_KEY and EMAIL_FROM are set'}`);
   console.log(allowIndexing ? 'Search engines may list the site.' : 'Hidden from search engines (set SEARCH_INDEXING=on to allow).');
 });

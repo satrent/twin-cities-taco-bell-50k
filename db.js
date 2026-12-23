@@ -100,7 +100,8 @@ for (const [col, type] of [
   // No longer asked, now that runners pay on Stripe. It stays so older rows keep their answers.
   ['payment_sent', 'INTEGER NOT NULL DEFAULT 0'],
   ['stripe_session', "TEXT NOT NULL DEFAULT ''"], ['stripe_payment', "TEXT NOT NULL DEFAULT ''"],
-  ['amount_paid', 'INTEGER NOT NULL DEFAULT 0'] // cents
+  ['amount_paid', 'INTEGER NOT NULL DEFAULT 0'], // cents
+  ['confirmation_sent_at', "TEXT NOT NULL DEFAULT ''"]
 ]) {
   if (!registrationColumns.includes(col)) db.exec(`ALTER TABLE registrations ADD COLUMN ${col} ${type}`);
 }
@@ -136,7 +137,32 @@ export const DEFAULT_SETTINGS = {
   fee: '85',
   deadline: 'To be announced',
   refund_cutoff: 'To be announced',
-  packet_pickup: 'To be announced'
+  packet_pickup: 'To be announced',
+  // The email runners get once they've paid. Placeholders are listed in public/js/email-template.js.
+  email_enabled: 'off',
+  email_reply_to: '',
+  email_subject: "You're in! {year} Twin Cities Taco Bell 50k",
+  email_body: `Hi {first_name},
+
+You're registered for the {year} Twin Cities Taco Bell 50k! Your confirmation code is {code}.
+
+KEY DETAILS
+Date: {race_date}
+Start time: {start_time}
+Start: Taco Bell, 9230 Lyndale Ave S, Bloomington
+Finish: Taco Bell, 7049 10th St N, Oakdale
+Your shirt: {shirt}
+
+NEXT STEPS
+- Packet pickup: {packet_pickup}. Pickup is at the coordinator's house in St. Paul, and we'll email you the address.
+- Plan your ride. The course is point to point, so you'll need a way back from Oakdale.
+- Start your gastric training.
+
+If you need to drop out, let us know as soon as possible. Refund cutoff: {refund_cutoff}.
+
+Questions? Just reply to this email.
+
+See you at the start line!`
 };
 
 const insertDefault = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
