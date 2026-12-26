@@ -17,6 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/site.css">
 </head>
 <body class="page-form">
@@ -46,7 +47,7 @@
           <label>Re-type email <input name="email_confirm" type="email" autocomplete="email" required></label>
           <label>Cell phone <input name="phone" type="tel" autocomplete="tel" required></label>
           <label>Gender <select name="category" required></select>
-            <small class="hint">There's a very small prize for the top male, female, and non-binary finishers. "Prefer not to say" isn't eligible for it.</small></label>
+            <small class="hint">There's a prize for the top male, female, and non-binary finishers. "Prefer not to say" isn't eligible for it.</small></label>
           <label class="wide">Street address <input name="street" autocomplete="street-address" required></label>
           <label>City <input name="city" autocomplete="address-level2" required></label>
           <div class="grid grid-tight">
@@ -59,8 +60,7 @@
       <fieldset>
         <legend>Your run</legend>
         <div class="grid">
-          <label>T-shirt size (unisex) <select name="shirt_size" required></select></label>
-          <label>T-shirt color <select name="shirt_color" required></select>
+          <label>T-shirt size (unisex) <select name="shirt_size" required></select>
             <small class="hint">You'll get your shirt at packet pickup.</small></label>
           <label>Name on your bib <input name="bib_name" maxlength="30" autocomplete="off" required>
             <small class="hint">Your first name, "The Bean Machine," "Body by Taco Bell"...</small></label>

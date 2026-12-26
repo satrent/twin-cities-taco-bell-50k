@@ -20,7 +20,6 @@ const isProd = process.env.NODE_ENV === 'production';
 const allowIndexing = process.env.SEARCH_INDEXING === 'on';
 
 export const SHIRT_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
-export const SHIRT_COLORS = ['Purple', 'Black'];
 // Stored in the "category" column: it decides the small prize for top male, female, and non-binary finishers.
 export const CATEGORIES = ['Male', 'Female', 'Non-binary', 'Prefer not to say'];
 export const FINISH_TIMES = [
@@ -202,7 +201,7 @@ app.get('/api/public', (req, res) => {
     deadline: s.deadline,
     refundCutoff: s.refund_cutoff,
     packetPickup: s.packet_pickup,
-    options: { shirtSizes: SHIRT_SIZES, shirtColors: SHIRT_COLORS, categories: CATEGORIES, finishTimes: FINISH_TIMES },
+    options: { shirtSizes: SHIRT_SIZES, categories: CATEGORIES, finishTimes: FINISH_TIMES },
     ...publicStatus(s)
   });
 });
@@ -237,7 +236,6 @@ app.post('/api/register', async (req, res) => {
     zip: clean(b.zip, 12),
     category: clean(b.category, 60),
     shirt_size: clean(b.shirt_size, 10),
-    shirt_color: clean(b.shirt_color, 20),
     bib_name: clean(b.bib_name, 30),
     bib_request: clean(b.bib_request, 10),
     finish_estimate: clean(b.finish_estimate, 10),
@@ -261,7 +259,6 @@ app.post('/api/register', async (req, res) => {
   if (!/^\d{5}(-\d{4})?$/.test(reg.zip)) errors.zip = 'Please enter a 5-digit zip code.';
   if (!CATEGORIES.includes(reg.category)) errors.category = 'Please choose an option.';
   if (!SHIRT_SIZES.includes(reg.shirt_size)) errors.shirt_size = 'Please choose a shirt size.';
-  if (!SHIRT_COLORS.includes(reg.shirt_color)) errors.shirt_color = 'Please choose a shirt color.';
   if (!reg.bib_name) errors.bib_name = 'Please enter the name you want on your bib.';
   if (reg.bib_request && !/^\d{1,4}$/.test(reg.bib_request)) errors.bib_request = 'Bib numbers are up to 4 digits.';
   if (!FINISH_TIMES.includes(reg.finish_estimate)) errors.finish_estimate = 'Please choose an estimate.';
@@ -458,7 +455,6 @@ admin.get('/summary', (req, res) => {
       label,
       n: groupCount(year, 'shirt_size', SHIRT_SIZES).find((r) => r.label === label)?.n || 0
     })),
-    shirtColors: groupCount(year, 'shirt_color', SHIRT_COLORS),
     categories: groupCount(year, 'category', CATEGORIES),
     finishTimes: groupCount(year, 'finish_estimate', FINISH_TIMES)
   });
@@ -715,7 +711,7 @@ admin.get('/export/registrations.csv', (req, res) => {
     ['First name', (r) => r.first_name], ['Last name', (r) => r.last_name],
     ['Email', (r) => r.email], ['Phone', (r) => r.phone],
     ['Street', (r) => r.street], ['City', (r) => r.city], ['State', (r) => r.state], ['Zip', (r) => r.zip],
-    ['Gender', (r) => r.category], ['Shirt size', (r) => r.shirt_size], ['Shirt color', (r) => r.shirt_color],
+    ['Gender', (r) => r.category], ['Shirt size', (r) => r.shirt_size],
     ['Bib name', (r) => r.bib_name], ['Requested bib', (r) => r.bib_request],
     ['Finish estimate', (r) => r.finish_estimate], ['Heard about it', (r) => r.heard_about],
     ['Why they signed up', (r) => r.why_running], ['Comments', (r) => r.runner_notes],

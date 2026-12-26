@@ -55,7 +55,7 @@ const checks = ['ack_self_guided', 'ack_open_roads', 'ack_no_support', 'ack_resp
 const form = (email, extra = {}) => ({
   first_name: 'Test', last_name: 'Runner', email, email_confirm: email, phone: '651-555-0100',
   street: '1 Main St', city: 'St. Paul', state: 'MN', zip: '55102', category: 'Female', shirt_size: 'M',
-  shirt_color: 'Purple', bib_name: 'Testy', finish_estimate: '8:00', heard_about: 'A friend', why_running: 'Tacos',
+  bib_name: 'Testy', finish_estimate: '8:00', heard_about: 'A friend', why_running: 'Tacos',
   emergency_name: 'Friend', emergency_phone: '651-555-0101', waiver_signature: 'Test Runner',
   ...Object.fromEntries(checks.map((name) => [name, true])), ...extra
 });
@@ -133,7 +133,7 @@ test('a runner who pays gets one confirmation email', async () => {
   assert.deepEqual(message.to, ['a@example.com']);
   assert.equal(message.reply_to, 'organizer@example.com');
   assert.equal(message.subject, 'Welcome Test');
-  assert.equal(message.text, `See you May 22, 2099. Code ${session.client_reference_id}, shirt M, Purple.`);
+  assert.equal(message.text, `See you May 22, 2099. Code ${session.client_reference_id}, shirt M.`);
 });
 
 test('no email goes out while it is turned off', async () => {

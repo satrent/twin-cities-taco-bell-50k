@@ -3,7 +3,7 @@ export const PLACEHOLDERS = {
   first_name: "Runner's first name",
   last_name: "Runner's last name",
   code: 'Confirmation code',
-  shirt: 'Shirt size and color',
+  shirt: 'Shirt size',
   year: 'Event year',
   race_date: 'Event date',
   start_time: 'Start time',
@@ -12,7 +12,7 @@ export const PLACEHOLDERS = {
 };
 
 export const SAMPLE_RUNNER = {
-  first_name: 'Baja', last_name: 'Blast', code: 'TB-SAMPLE', shirt_size: 'M', shirt_color: 'Purple'
+  first_name: 'Baja', last_name: 'Blast', code: 'TB-SAMPLE', shirt_size: 'M'
 };
 
 const pattern = /\{([^{}\n]*)\}/g;
@@ -26,7 +26,7 @@ export function fillEmail({ subject, body }, runner, settings) {
     first_name: runner.first_name,
     last_name: runner.last_name,
     code: runner.code,
-    shirt: [runner.shirt_size, runner.shirt_color].filter(Boolean).join(', '),
+    shirt: runner.shirt_size,
     year: settings.year,
     race_date: settings.race_date,
     start_time: settings.start_time,

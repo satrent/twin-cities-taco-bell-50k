@@ -120,7 +120,6 @@ async function loadDashboard() {
       tile('Notify list', String(s.notifyCount))),
     el('div', { class: 'panels' },
       bars('T-shirt sizes', s.shirts),
-      bars('T-shirt colors', s.shirtColors),
       bars('Gender (for prizes)', s.categories),
       bars('Finish estimates', s.finishTimes))
   );
@@ -201,7 +200,7 @@ function renderRunners() {
         'aria-label': `Bib for ${r.first_name} ${r.last_name}`,
         onchange: (e) => saveRunner(r.id, { bib: e.target.value })
       })),
-      el('td', {}, [r.shirt_size, r.shirt_color].filter(Boolean).join(' · ')),
+      el('td', {}, r.shirt_size),
       el('td', {}, r.bib_name),
       el('td', { class: 'c' }, checkbox(r, 'paid', 'Paid')),
       el('td', { class: 'c' }, checkbox(r, 'packet_picked_up', 'Packet picked up')),
@@ -231,7 +230,7 @@ function openDetail(id) {
       // Runners from before the form asked for a full address only have a hometown.
       ...row('Address', r.street ? `${r.street}, ${r.city}, ${r.state} ${r.zip}` : r.hometown),
       ...row('Gender', r.category),
-      ...row('Shirt', [r.shirt_size, r.shirt_color].filter(Boolean).join(' · ')),
+      ...row('Shirt', r.shirt_size),
       ...row('Bib name', r.bib_name),
       ...row('Requested bib', r.bib_request),
       ...row('Finish estimate', r.finish_estimate),

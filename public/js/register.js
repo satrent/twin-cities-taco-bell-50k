@@ -118,7 +118,6 @@ function showNotify(info) {
 function showRegistration(info, invited) {
   fillSelect('category', info.options.categories);
   fillSelect('shirt_size', info.options.shirtSizes);
-  fillSelect('shirt_color', info.options.shirtColors);
   fillSelect('finish_estimate', info.options.finishTimes);
   if (invited) {
     form.elements.first_name.value = invited.firstName;
