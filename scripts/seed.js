@@ -26,10 +26,10 @@ const phone = () => `651-555-01${String(Math.floor(Math.random() * 100)).padStar
 const year = Number(getSettings().year);
 const insert = db.prepare(`
   INSERT OR IGNORE INTO registrations
-    (code, year, first_name, last_name, email, phone, street, city, state, zip, category, shirt_size, shirt_color,
+    (code, year, first_name, last_name, email, phone, street, city, state, zip, category, shirt_size,
      bib_name, bib_request, finish_estimate, heard_about, why_running, runner_notes, emergency_name, emergency_phone,
      waiver_signature, waiver_signed_at, payment_sent, status, paid, packet_picked_up, bib, created_at, diet)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')
 `);
 
 const COUNT = 68;
@@ -45,7 +45,6 @@ for (let i = 0; i < COUNT; i++) {
     `${100 + i * 37} ${pick(streets)}`, city, state, zip,
     weighted([['Female', 45], ['Male', 40], ['Non-binary', 6], ['Prefer not to say', 9]]),
     weighted([['XS', 4], ['S', 14], ['M', 26], ['L', 24], ['XL', 12], ['XXL', 5], ['XXXL', 1]]),
-    weighted([['Purple', 60], ['Black', 40]]),
     i % 3 === 0 ? pick(bibNames) : f, i % 9 === 0 ? String(1000 + i) : '', pick(times), pick(heard), pick(why),
     i % 17 === 0 ? 'Handcycling the course!' : '',
     `${pick(first)} ${l}`, phone(), `${f} ${l}`, created, status === 'registered' ? 1 : 0, status, paid,

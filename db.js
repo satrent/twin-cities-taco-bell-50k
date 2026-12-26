@@ -89,7 +89,7 @@ for (const col of ['first_name', 'last_name']) {
 }
 
 // Fields added when the form was matched to the organizers' 2027 Google Form. Older databases get
-// them here. hometown and diet are no longer asked; they stay so older rows keep their answers.
+// them here. hometown, diet and shirt_color are no longer asked; they stay so older rows keep their answers.
 const registrationColumns = db.prepare('PRAGMA table_info(registrations)').all().map((c) => c.name);
 for (const [col, type] of [
   ['street', "TEXT NOT NULL DEFAULT ''"], ['city', "TEXT NOT NULL DEFAULT ''"],
@@ -154,7 +154,7 @@ Finish: Taco Bell, 7049 10th St N, Oakdale
 Your shirt: {shirt}
 
 NEXT STEPS
-- Packet pickup: {packet_pickup}. Pickup is at the coordinator's house in St. Paul, and we'll email you the address.
+- Packet pickup: {packet_pickup}. Pickup is in the South Metro.
 - Plan your ride. The course is point to point, so you'll need a way back from Oakdale.
 - Start your gastric training.
 
@@ -162,7 +162,9 @@ If you need to drop out, let us know as soon as possible. Refund cutoff: {refund
 
 Questions? Just reply to this email.
 
-See you at the start line!`
+See you at the start line!
+
+-Julie Knopp | Taco Bell Enthusiast`
 };
 
 const insertDefault = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
