@@ -71,6 +71,8 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
 .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; padding: 22px; background: #fff; border: 1px solid var(--line); border-radius: 10px; max-width: 820px; }
 .settings small { display: block; margin-top: 4px; font-weight: 400; color: var(--muted); }
 .settings-heading { margin: 32px 0 12px; font: 400 1.6rem/1.1 var(--display); text-transform: uppercase; color: var(--purple); }
+/* Grows with the message: macOS hides scrollbars, so a cut-off ending looks like it isn't there. */
+.settings textarea { field-sizing: content; min-height: 26em; }
 .placeholder-title { margin: 0 0 8px; font-weight: 600; font-size: .95rem; }
 .placeholders { display: flex; flex-wrap: wrap; gap: 8px; }
 .placeholders .pill { border: 0; padding: 5px 12px; color: var(--ink); font-family: var(--body); cursor: pointer; }
