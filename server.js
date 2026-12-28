@@ -181,6 +181,8 @@ app.use((req, res, next) => {
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Content-Security-Policy':
       "default-src 'self'; img-src 'self' data:; " +
+      "script-src 'self' https://strava-embeds.com; " +
+      "frame-src https://strava-embeds.com https://www.strava.com; " +
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; " +
       "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
   });
