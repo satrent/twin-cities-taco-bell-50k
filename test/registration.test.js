@@ -93,9 +93,10 @@ before(async () => {
 });
 
 beforeEach(async () => {
-  db.exec('DELETE FROM registrations; DELETE FROM checkouts; DELETE FROM waitlist');
+  db.exec('DELETE FROM registrations; DELETE FROM checkouts; DELETE FROM waitlist; DELETE FROM notify_list');
   await settings({ registration_mode: 'open', capacity: '100', fee: '85', race_date: 'May 22, 2099' });
-  db.exec("UPDATE settings SET value = 'off' WHERE key = 'email_enabled'");
+  db.exec("UPDATE settings SET value = 'off' WHERE key IN ('email_enabled', 'alert_registration', 'alert_waitlist', 'alert_notify')");
+  db.exec("UPDATE settings SET value = '' WHERE key = 'alert_email'");
   Object.assign(resend, { sent: [], attempts: 0, failWith: [] });
 });
 
@@ -387,3 +388,69 @@ test('starting a new year clears runners and the waitlist but keeps the notify l
   assert.equal((await json(send('GET', '/admin/settings'))).email_enabled, 'off');
   assert.ok((await json(send('GET', '/admin/notify'))).some((n) => n.email === 'keep@example.com'));
 });
+
+const alerts = (extra) => send('PUT', '/admin/alerts', {
+  alert_email: 'julie@example.com',
+  alert_registration: 'on',
+  alert_waitlist: 'on',
+  alert_notify: 'on',
+  ...extra
+});
+
+test('organizer alerts fire for notify, waitlist, and registration sign-ups without duplicates', async () => {
+  assert.equal((await alerts()).status, 200);
+
+  // "Get notified" sign-up (even with runner confirmation email turned off)
+  const signup = { first_name: 'Baja', last_name: 'Blast', email: 'baja@example.com' };
+  assert.equal((await send('POST', '/notify', signup)).status, 200);
+  await until(() => resend.sent.length === 1);
+  // Duplicate email does not send a second alert.
+  assert.equal((await send('POST', '/notify', signup)).status, 200);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(resend.sent.length, 1);
+  assert.deepEqual(resend.sent[0].to, ['julie@example.com']);
+  assert.equal(resend.sent[0].reply_to, 'baja@example.com');
+  assert.match(resend.sent[0].subject, /get notified.*Baja Blast/i);
+  assert.match(resend.sent[0].text, /Notify list total: 1/);
+
+  // Paid registration alert
+  const session = await checkout('runner@example.com');
+  await completed(stripe.pay(session.id));
+  await until(() => resend.sent.length === 2);
+  assert.deepEqual(resend.sent[1].to, ['julie@example.com']);
+  assert.equal(resend.sent[1].reply_to, 'runner@example.com');
+  assert.match(resend.sent[1].subject, /New registration: Test Runner/);
+  assert.match(resend.sent[1].text, /Spots filled: 1 \/ 100/);
+  assert.match(resend.sent[1].key, /^alert-registration-TB-/);
+
+  // Waitlist sign-up alert
+  await settings({ registration_mode: 'closed' });
+  assert.equal((await joinWaitlist('waiter@example.com')).status, 200);
+  await until(() => resend.sent.length === 3);
+  assert.equal((await joinWaitlist('waiter@example.com')).status, 200);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(resend.sent.length, 3);
+  assert.deepEqual(resend.sent[2].to, ['julie@example.com']);
+  assert.equal(resend.sent[2].reply_to, 'waiter@example.com');
+  assert.match(resend.sent[2].subject, /New waitlist sign-up: Wait Ing/);
+  assert.match(resend.sent[2].text, /Waitlist total: 1/);
+});
+
+test('organizer alert settings are validated and test alert works', async () => {
+  assert.equal((await alerts({ alert_email: '' })).status, 400);
+  assert.equal((await alerts({ alert_email: 'not-an-email' })).status, 400);
+  assert.equal((await alerts({ alert_notify: 'maybe' })).status, 400);
+  // Saving with all alerts off and empty email is allowed.
+  assert.equal((await alerts({ alert_email: '', alert_registration: 'off', alert_waitlist: 'off', alert_notify: 'off' })).status, 200);
+  // The other settings form can't overwrite alert settings.
+  await settings({ alert_notify: 'on', alert_email: 'other@example.com' });
+  assert.equal((await json(send('GET', '/admin/settings'))).alert_notify, 'off');
+
+  // Test alert endpoint
+  assert.equal((await send('POST', '/admin/alerts/test', { alert_email: 'julie@example.com' })).status, 200);
+  assert.equal(resend.sent.length, 1);
+  assert.deepEqual(resend.sent[0].to, ['julie@example.com']);
+  assert.match(resend.sent[0].subject, /\[Test\]/);
+  assert.equal((await fetch(`${base}/admin/alerts/test`, { method: 'POST' })).status, 401);
+});
+

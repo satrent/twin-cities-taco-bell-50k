@@ -153,6 +153,37 @@
           <span id="email-saved" role="status"></span>
         </div>
       </form>
+
+      <h2 class="settings-heading">Organizer alerts</h2>
+      <form id="alerts-form" class="settings">
+        <p class="wide data-status" id="alerts-status"></p>
+        <label class="wide">Send alerts to <input name="alert_email" type="email" maxlength="200">
+          <small>Gets an email whenever someone signs up. Replying messages the person directly.</small></label>
+        <label>New registrations
+          <select name="alert_registration">
+            <option value="off">Off</option>
+            <option value="on">On</option>
+          </select>
+        </label>
+        <label>Waitlist sign-ups
+          <select name="alert_waitlist">
+            <option value="off">Off</option>
+            <option value="on">On</option>
+          </select>
+        </label>
+        <label>"Get notified" sign-ups
+          <select name="alert_notify">
+            <option value="off">Off</option>
+            <option value="on">On</option>
+          </select>
+        </label>
+        <p class="form-error wide" id="alerts-error" role="alert" hidden></p>
+        <div class="wide save-row">
+          <button class="btn btn-primary" type="submit">Save alerts</button>
+          <button class="btn" type="button" id="alerts-test">Send me a test</button>
+          <span id="alerts-saved" role="status"></span>
+        </div>
+      </form>
     </section>
     <section id="tab-data" hidden>
       <div class="toolbar"><h1>Backups &amp; new year</h1></div>

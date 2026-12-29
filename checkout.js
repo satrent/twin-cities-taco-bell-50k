@@ -1,5 +1,5 @@
 import { db, markDataChanged } from './db.js';
-import { sendConfirmation } from './email.js';
+import { sendConfirmation, sendRegistrationAlert } from './email.js';
 import { createSession, expireSession, getSession } from './stripe.js';
 
 // Stripe's minimum is 30 minutes; the extra minute covers clock differences.
@@ -88,7 +88,10 @@ export function completeCheckout(session) {
   }
   const registration = bySession.get(session.id);
   // Not awaited: Stripe and the runner's browser shouldn't wait on the email.
-  if (added) sendConfirmation(registration);
+  if (added) {
+    sendConfirmation(registration);
+    sendRegistrationAlert(registration);
+  }
   return registration;
 }
 

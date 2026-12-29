@@ -164,7 +164,12 @@ Questions? Just reply to this email.
 
 See you at the start line!
 
--Julie Knopp | Taco Bell Enthusiast`
+-Julie Knopp | Taco Bell Enthusiast`,
+  // Organizer email alerts when someone registers, joins the waitlist, or signs up to be notified.
+  alert_email: '',
+  alert_registration: 'off',
+  alert_waitlist: 'off',
+  alert_notify: 'off'
 };
 
 const insertDefault = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');

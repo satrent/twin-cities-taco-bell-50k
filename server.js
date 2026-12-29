@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   db, dataDir, getSettings, saveSettings, registeredCount, DEFAULT_SETTINGS, getMeta, setMeta, markDataChanged
 } from './db.js';
-import { emailReady, sendTest } from './email.js';
+import { emailReady, sendAlertTest, sendNotifyAlert, sendTest, sendWaitlistAlert } from './email.js';
 import { unknownPlaceholders } from './public/js/email-template.js';
 import { readWebhook, stripeMode, stripeReady } from './stripe.js';
 import {
@@ -372,7 +372,10 @@ app.post('/api/waitlist', (req, res) => {
   const added = db
     .prepare('INSERT OR IGNORE INTO waitlist (year, first_name, last_name, email, created_at) VALUES (?, ?, ?, ?, ?)')
     .run(year, firstName, lastName, email, new Date().toISOString());
-  if (added.changes) markDataChanged();
+  if (added.changes) {
+    markDataChanged();
+    sendWaitlistAlert({ id: added.lastInsertRowid, year, first_name: firstName, last_name: lastName, email });
+  }
   res.json({ ok: true, year });
 });
 
@@ -390,7 +393,10 @@ app.post('/api/notify', (req, res) => {
   const added = db
     .prepare('INSERT OR IGNORE INTO notify_list (name, first_name, last_name, email, created_at) VALUES (?, ?, ?, ?, ?)')
     .run(`${firstName} ${lastName}`, firstName, lastName, email, new Date().toISOString());
-  if (added.changes) markDataChanged();
+  if (added.changes) {
+    markDataChanged();
+    sendNotifyAlert({ id: added.lastInsertRowid, first_name: firstName, last_name: lastName, email });
+  }
   res.json({ ok: true });
 });
 
@@ -672,11 +678,48 @@ admin.post('/email/test', async (req, res) => {
   res.json({ sentTo: draft.email_reply_to });
 });
 
+const ALERT_TOGGLES = ['alert_registration', 'alert_waitlist', 'alert_notify'];
+
+admin.put('/alerts', (req, res) => {
+  const b = req.body || {};
+  const alert_email = String(b.alert_email ?? '').trim();
+  const next = { alert_email };
+  for (const key of ALERT_TOGGLES) {
+    if (!['on', 'off'].includes(b[key])) return res.status(400).json({ error: 'Each alert must be on or off.' });
+    next[key] = b[key];
+  }
+  const anyOn = ALERT_TOGGLES.some((key) => next[key] === 'on');
+  if (alert_email.length > 200) return res.status(400).json({ error: 'The alert email address can be up to 200 characters.' });
+  if (alert_email && !isEmail(alert_email)) return res.status(400).json({ error: 'Enter a valid email address for alerts.' });
+  if (anyOn && !alert_email) return res.status(400).json({ error: 'Enter the email address that alerts should go to.' });
+  if (anyOn && !emailReady) {
+    return res.status(400).json({ error: "Alerts can't be turned on until the email service is connected. See DEPLOY.md." });
+  }
+  saveSettings(next);
+  res.json(getSettings());
+});
+
+admin.post('/alerts/test', async (req, res) => {
+  if (!emailReady) return res.status(409).json({ error: "The email service isn't connected yet." });
+  if (tooMany('alert-test', 30, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many test emails. Try again later.' });
+  const alertEmail = String(req.body?.alert_email ?? '').trim();
+  if (!isEmail(alertEmail) || alertEmail.length > 200) {
+    return res.status(400).json({ error: 'Enter the email address that alerts should go to.' });
+  }
+  try {
+    await sendAlertTest(alertEmail);
+  } catch (err) {
+    console.error(err);
+    return res.status(502).json({ error: `The email service said: ${err.message}` });
+  }
+  res.json({ sentTo: alertEmail });
+});
+
 admin.put('/settings', (req, res) => {
   const b = req.body || {};
   const next = {};
   for (const key of Object.keys(DEFAULT_SETTINGS)) {
-    if (key in b && !key.startsWith('email_')) next[key] = clean(String(b[key]), 500);
+    if (key in b && !key.startsWith('email_') && !key.startsWith('alert_')) next[key] = clean(String(b[key]), 500);
   }
   if ('year' in next && !/^20\d\d$/.test(next.year)) return res.status(400).json({ error: 'Year must look like 2027.' });
   if ('capacity' in next && !/^\d{1,5}$/.test(next.capacity)) return res.status(400).json({ error: 'Capacity must be a whole number.' });

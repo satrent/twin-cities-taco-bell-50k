@@ -376,15 +376,22 @@ let emailTemplate = null;
 async function loadSettings() {
   const values = await api('/settings');
   savedSettings = values;
-  for (const form of [$('settings'), $('email-form')]) {
+  for (const form of [$('settings'), $('email-form'), $('alerts-form')]) {
     Object.entries(values).forEach(([key, value]) => {
       if (form.elements[key]) form.elements[key].value = value;
     });
+  }
+  if (!values.alert_email && values.email_reply_to) {
+    $('alerts-form').elements.alert_email.value = values.email_reply_to;
   }
   $('email-status').textContent = values.emailReady
     ? 'The email service is connected.'
     : "The email service isn't connected yet. You can write and save the email now, and turn it on later.";
   $('email-test').disabled = !values.emailReady;
+  $('alerts-status').textContent = values.emailReady
+    ? 'The email service is connected.'
+    : "The email service isn't connected yet. You can set your address now, and turn alerts on later.";
+  $('alerts-test').disabled = !values.emailReady;
   $('stripe-status').textContent = {
     live: 'Stripe is connected. Runners pay with real cards.',
     test: "Stripe is in test mode. Payments aren't real, so don't open registration to the public yet.",
@@ -415,6 +422,7 @@ function renderEmailPreview() {
 }
 
 const emailDraft = () => JSON.stringify(Object.fromEntries(new FormData($('email-form'))));
+const alertsDraft = () => JSON.stringify(Object.fromEntries(new FormData($('alerts-form'))));
 
 async function submitEmail(request, message) {
   const error = $('email-error');
@@ -422,6 +430,19 @@ async function submitEmail(request, message) {
   $('email-saved').textContent = '';
   try {
     $('email-saved').textContent = message(await request());
+  } catch (err) {
+    if (err instanceof AuthError) return;
+    error.textContent = err.message;
+    error.hidden = false;
+  }
+}
+
+async function submitAlerts(request, message) {
+  const error = $('alerts-error');
+  error.hidden = true;
+  $('alerts-saved').textContent = '';
+  try {
+    $('alerts-saved').textContent = message(await request());
   } catch (err) {
     if (err instanceof AuthError) return;
     error.textContent = err.message;
@@ -445,6 +466,25 @@ $('email-test').addEventListener('click', async () => {
   $('email-test').disabled = true;
   await submitEmail(() => api('/email/test', { method: 'POST', body: emailDraft() }), (r) => `Test sent to ${r.sentTo}.`);
   $('email-test').disabled = false;
+});
+
+$('alerts-form').addEventListener('input', () => {
+  $('alerts-saved').textContent = '';
+});
+
+$('alerts-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  submitAlerts(() => api('/alerts', { method: 'PUT', body: alertsDraft() }), (s) => {
+    const on = [s.alert_registration, s.alert_waitlist, s.alert_notify].includes('on');
+    return on ? `Saved. Alerts will go to ${s.alert_email}.` : 'Saved. All alerts are off.';
+  });
+});
+
+$('alerts-test').addEventListener('click', async () => {
+  if (!$('alerts-form').reportValidity()) return;
+  $('alerts-test').disabled = true;
+  await submitAlerts(() => api('/alerts/test', { method: 'POST', body: alertsDraft() }), (r) => `Test sent to ${r.sentTo}.`);
+  $('alerts-test').disabled = false;
 });
 
 // ---------- Backups & new year ----------
